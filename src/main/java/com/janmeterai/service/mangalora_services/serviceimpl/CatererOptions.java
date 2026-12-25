@@ -1,0 +1,152 @@
+package com.janmeterai.service.mangalora_services.serviceimpl;
+
+import com.janmeterai.service.mangalora_services.model.CatererProfile.Data;
+import java.util.*;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.ObjectMapper;
+import static org.springframework.http.HttpStatus.BAD_REQUEST;
+
+@Service
+public class CatererOptions implements ApplicationRunner {
+    private final JdbcTemplate db;
+    private final ObjectMapper json;
+    private static final Set<String> FIXED = Set.of("Diet","Catering type","Unit","Meal","Included","Mode","Serving","Labour unit","Preference","Spice","Materials");
+    static String rule(String id,String category){
+        return id+"/rules/"+category.replace("%","%25").replace("/","%2F");
+    }
+    public record Option(String group,String label) {}
+
+    public CatererOptions(JdbcTemplate db,ObjectMapper json){this.db=db;this.json=json;}
+
+    public Map<String,List<String>> list(){
+        Map<String,List<String>> result=new LinkedHashMap<>();
+        db.query("SELECT option_group,label FROM caterer_options ORDER BY option_group,sort_order,option_key",
+                rs->{result.computeIfAbsent(rs.getString(1),k->new ArrayList<>()).add(rs.getString(2));});
+        return result;
+    }
+
+    private static String clean(String label){
+        return label==null?"":label.strip().replaceAll("(?U)\\s+"," ").strip();
+    }
+    private static String key(String label){return clean(label).toLowerCase(Locale.ROOT);}
+
+    @Transactional
+    public Option add(Option option){
+        String group=option.group(), label=clean(option.label());
+        if(group==null || FIXED.contains(group) || label.isEmpty() || label.length()>120 || key(label).length()>256
+                || label.chars().anyMatch(Character::isISOControl))throw new ResponseStatusException(BAD_REQUEST);
+        if(group.startsWith("Dish/")){
+            String category=add(new Option("Category",group.substring(5))).label();
+            group="Dish/"+category;
+        }else if(!Set.of("Cuisine","Category","Counter dishes","Labour").contains(group)
+                || (group.equals("Category") && label.equalsIgnoreCase("Live counters")))
+            throw new ResponseStatusException(BAD_REQUEST);
+        db.update("INSERT INTO caterer_options(option_group,option_key,label) VALUES(?,?,?) ON CONFLICT DO NOTHING",group,key(label),label);
+        return new Option(group,db.queryForObject("SELECT label FROM caterer_options WHERE option_group=? AND option_key=?",String.class,group,key(label)));
+    }
+
+    // Preserve the editor's nested identifiers. Only reusable labels belong in the catalog.
+    public Alignment align(Data data){return new Alignment(data,false);}
+
+    class Alignment {
+        final Map<String,Map<String,String>> labels=new HashMap<>();
+        final Set<Option> links=new LinkedHashSet<>();
+        final Map<String,List<String>> albums=new LinkedHashMap<>();
+        final Map<String,String> fields;
+        final boolean legacy;
+
+        Alignment(Data data,boolean legacy){
+            this.legacy=legacy;
+            fields=new LinkedHashMap<>(data.fields());
+            data.albums().forEach((k,v)->albums.put(k,new ArrayList<>(v)));
+            list().forEach((g,values)->values.forEach(v->labels.computeIfAbsent(g,t->new HashMap<>()).put(key(v),v)));
+        }
+        String match(String group,String raw,boolean selected){
+            if(clean(raw).isEmpty())return raw;
+            var groupLabels=labels.computeIfAbsent(group,k->new HashMap<>());
+            String label=groupLabels.get(key(raw));
+            if(label==null){
+                if(FIXED.contains(group))return raw;
+                if(legacy && (clean(raw).length()>120 || key(raw).length()>256 || clean(raw).chars().anyMatch(Character::isISOControl)))return raw;
+                label=add(new Option(group,raw)).label();
+                groupLabels.put(key(label),label);
+            }
+            if(selected)links.add(new Option(group,label));
+            return label;
+        }
+        void many(String path,String group,boolean selected){
+            if(albums.containsKey(path))albums.put(path,albums.get(path).stream().filter(s->!clean(s).isEmpty())
+                    .map(s->match(group,s,selected)).distinct().toList());
+        }
+        void field(String path,String group){
+            fields.computeIfPresent(path,(k,v)->match(group,v,true));
+        }
+        List<String> ids(String group){return albums.getOrDefault(group,List.of());}
+        Data apply(Data data){
+            for(String group:List.of("Diet","Catering type","Cuisine"))many(group,group,true);
+            many("Custom categories","Category",false);
+            many("Custom Cuisine","Cuisine",false);
+            many("Custom Counter dishes","Counter dishes",false);
+            field("draft/category","Category");
+            for(String id:ids("Food menu")){
+                String old=fields.get(id+"/Category");
+                field(id+"/Category","Category");
+                String category=fields.get(id+"/Category");
+                if(category!=null&&!category.isBlank()){
+                    field(id+"/Name","Dish/"+category);
+                    if(!category.equals(old))moveRules(old,category);
+                }
+                for(String key:List.of("Unit","Preference","Spice"))field(id+"/"+key,key);
+                many(id+"/Cuisine","Cuisine",true);
+            }
+            for(String id:ids("Live counters")){
+                field(id+"/Name","Counter dishes");
+                field(id+"/Unit","Unit");
+                many(id+"/Counter dishes","Counter dishes",true);
+            }
+            for(String id:ids("Labour")){
+                field(id+"/Name","Labour");
+                field(id+"/Unit","Labour unit");
+                field(id+"/Materials","Materials");
+            }
+            for(String id:ids("Plate packages")){
+                for(String key:List.of("Mode","Meal","Serving"))field(id+"/"+key,key);
+                for(String key:List.of("Diet","Cuisine","Included"))many(id+"/"+key,key,true);
+            }
+            for(String pack:ids("Event packages"))
+                for(String row:ids(pack+"/Meals"))field(row+"/Meal","Meal");
+            return new Data(fields,albums,ids("Catering type"),data.images());
+        }
+        void moveRules(String old,String category){
+            for(String id:ids("Plate packages"))for(String suffix:List.of("/Min","/Max")){
+                String value=fields.remove(rule(id,old)+suffix);
+                if(value!=null)fields.putIfAbsent(rule(id,category)+suffix,value);
+            }
+        }
+        void link(UUID id){
+            db.update("DELETE FROM caterer_option_links WHERE caterer_id=?",id);
+            db.batchUpdate("INSERT INTO caterer_option_links(caterer_id,option_group,option_key) VALUES(?,?,?)",
+                    links,100,(ps,o)->{ps.setObject(1,id);ps.setString(2,o.group());ps.setString(3,key(o.label()));});
+        }
+    }
+
+    @Override @Transactional
+    public void run(ApplicationArguments args){
+        // Only previously unlinked profiles need backfilling after migration or a later demo import.
+        var ids=db.queryForList("SELECT id FROM caterer_profiles h WHERE NOT EXISTS (SELECT 1 FROM caterer_option_links l WHERE l.caterer_id=h.id)",UUID.class);
+        for(UUID id:ids){
+            var rows=db.queryForList("SELECT profile_data FROM caterer_profiles WHERE id=? FOR UPDATE",String.class,id);
+            if(rows.isEmpty())continue;
+            Data old=json.readValue(rows.get(0),Data.class);
+            var alignment=new Alignment(old,true);
+            Data aligned=alignment.apply(old);
+            if(!old.equals(aligned))db.update("UPDATE caterer_profiles SET profile_data=?,version=version+1 WHERE id=?",json.writeValueAsString(aligned),id);
+            alignment.link(id);
+        }
+    }
+}

@@ -1,0 +1,78 @@
+--liquibase formatted sql
+
+--changeset manglora:035-accommodation-profiles
+CREATE TABLE accommodation_profiles (
+    id UUID PRIMARY KEY,
+    version BIGINT NOT NULL,
+    demo BOOLEAN NOT NULL DEFAULT FALSE,
+    profile_data TEXT NOT NULL
+);
+CREATE TABLE accommodation_options (
+    option_group VARCHAR(160) NOT NULL,
+    option_key VARCHAR(256) NOT NULL,
+    label VARCHAR(120) NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 1000,
+    PRIMARY KEY(option_group,option_key)
+);
+CREATE TABLE accommodation_option_links (
+    accommodation_id UUID NOT NULL REFERENCES accommodation_profiles(id) ON DELETE CASCADE,
+    option_group VARCHAR(160) NOT NULL,
+    option_key VARCHAR(256) NOT NULL,
+    PRIMARY KEY(accommodation_id,option_group,option_key),
+    FOREIGN KEY(option_group,option_key) REFERENCES accommodation_options(option_group,option_key)
+);
+INSERT INTO accommodation_options(option_group,option_key,label,sort_order) VALUES
+('Room amenities','wi-fi','Wi-Fi',0),
+('Room amenities','tv','TV',1),
+('Room amenities','hot water','Hot water',2),
+('Room amenities','attached bathroom','Attached bathroom',3),
+('Room amenities','geyser','Geyser',4),
+('Room amenities','refrigerator','Refrigerator',5),
+('Room amenities','wardrobe','Wardrobe',6),
+('Room amenities','balcony','Balcony',7),
+('Room amenities','room service','Room service',8),
+('Property amenities','parking','Parking',0),
+('Property amenities','lift','Lift',1),
+('Property amenities','swimming pool','Swimming pool',2),
+('Property amenities','restaurant','Restaurant',3),
+('Property amenities','power backup','Power backup',4),
+('Property amenities','cctv','CCTV',5),
+('Property amenities','security','Security',6),
+('Property amenities','laundry','Laundry',7),
+('Property amenities','wheelchair access','Wheelchair access',8),
+('Property amenities','garden','Garden',9),
+('Event facilities','bridal room','Bridal room',0),
+('Event facilities','groom room','Groom room',1),
+('Event facilities','makeup room','Makeup room',2),
+('Event facilities','early check-in','Early check-in',3),
+('Event facilities','late checkout','Late checkout',4),
+('Event facilities','group accommodation','Group accommodation',5),
+('Event facilities','guest pickup','Guest pickup',6),
+('Event facilities','bus parking','Bus parking',7),
+('Event facilities','luggage storage','Luggage storage',8),
+('Food options','breakfast','Breakfast',0),
+('Food options','lunch','Lunch',1),
+('Food options','dinner','Dinner',2),
+('Food options','tea and snacks','Tea and snacks',3),
+('Food options','vegetarian','Vegetarian',4),
+('Food options','non-vegetarian','Non-vegetarian',5),
+('Food options','jain food','Jain food',6),
+('Food options','outside catering allowed','Outside catering allowed',7),
+('Property type','hotel','Hotel',0),
+('Property type','resort','Resort',1),
+('Property type','guest house','Guest House',2),
+('Property type','lodge','Lodge',3),
+('Property type','villa','Villa',4),
+('Property type','homestay','Homestay',5),
+('Property type','farmhouse','Farmhouse',6),
+('Property type','dormitory','Dormitory',7),
+('Property type','service apartment','Service Apartment',8),
+('Property type','other','Other',9),
+('Room type','standard','Standard',0),
+('Room type','deluxe','Deluxe',1),
+('Room type','super deluxe','Super Deluxe',2),
+('Room type','executive','Executive',3),
+('Room type','suite','Suite',4),
+('Room type','family room','Family Room',5),
+('Room type','bridal suite','Bridal Suite',6),
+('Room type','dormitory','Dormitory',7);
