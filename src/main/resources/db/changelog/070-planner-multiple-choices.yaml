@@ -1,0 +1,7 @@
+databaseChangeLog:
+  - changeSet:
+      id: 075-planner-multiple-choices
+      author: manglora
+      changes:
+        - customChange:
+            class: com.janmeterai.service.mangalora_services.migration.PlannerMultipleChoices

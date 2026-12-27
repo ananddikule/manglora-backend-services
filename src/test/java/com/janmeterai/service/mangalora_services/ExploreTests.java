@@ -94,7 +94,8 @@ class ExploreTests {
                 assertNotNull(card.longitude());
                 int expectedPackages=switch (category) {
                     case "EVENT_ANCHORS","PRINTING_SERVICES","FIRECRACKER_SERVICES" -> 0;
-                    case "DECORATORS","CATERERS" -> 7;
+                    case "DECORATORS" -> 7;
+                    case "CATERERS" -> card.id().toString().equals("aaf2d829-d71e-5076-8788-1401cbb201cd")?9:7;
                     default -> 5;
                 };
                 assertEquals(expectedPackages,card.packageCount(),category);

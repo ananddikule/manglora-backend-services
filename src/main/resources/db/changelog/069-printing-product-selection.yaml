@@ -1,0 +1,7 @@
+databaseChangeLog:
+  - changeSet:
+      id: 074-printing-product-selection
+      author: manglora
+      changes:
+        - customChange:
+            class: com.janmeterai.service.mangalora_services.migration.PrintingProductSelection

@@ -23,13 +23,19 @@ public final class CartCatalog {
     private static final Set<String> FLOWERS = Set.of("Loose flowers","Floral products");
     private static final Pattern DECIMAL = Pattern.compile("[0-9]{1,12}(?:[.][0-9]{1,3})?");
     private final Data data;
+    private final LocalDate eventDate;
 
-    private CartCatalog(Data data) { this.data=data; }
+    private CartCatalog(Data data,LocalDate eventDate) { this.data=data; this.eventDate=eventDate; }
 
     public static boolean accepts(String service, Data data, String group, String itemId, String variantId) {
+        return accepts(service,data,group,itemId,variantId,null);
+    }
+
+    /** Planner quotes have a date. An ordinary catalogue selection still uses today's availability. */
+    static boolean accepts(String service, Data data, String group, String itemId, String variantId,LocalDate eventDate) {
         if (service==null || data==null || group==null || itemId==null || itemId.isBlank() || variantId==null
                 || !Boolean.parseBoolean(data.fields().getOrDefault("Active","true"))) return false;
-        return new CartCatalog(data).offered(service,group,itemId,variantId);
+        return new CartCatalog(data,eventDate).offered(service,group,itemId,variantId);
     }
 
     private boolean offered(String service, String group, String id, String variant) {
@@ -144,9 +150,9 @@ public final class CartCatalog {
     }
 
     private boolean flowerAvailable(String id) {
-        String today=LocalDate.now(ZoneId.of("Asia/Kolkata")).toString();
-        return !value(id+"/Status").equals("Out of stock") && value(id+"/From").compareTo(today)<=0
-                && (value(id+"/Until").isEmpty() || value(id+"/Until").compareTo(today)>=0)
+        String date=(eventDate==null?LocalDate.now(ZoneId.of("Asia/Kolkata")):eventDate).toString();
+        return !value(id+"/Status").equals("Out of stock") && value(id+"/From").compareTo(date)<=0
+                && (value(id+"/Until").isEmpty() || value(id+"/Until").compareTo(date)>=0)
                 && (value(id+"/Stock").isEmpty() || number(id+"/Stock").signum()>0);
     }
 

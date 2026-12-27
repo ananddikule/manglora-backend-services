@@ -183,3 +183,30 @@ databaseChangeLog:
   - include:
       file: 061-search-popularity.sql
       relativeToChangelogFile: true
+  - include:
+      file: 062-event-planner.sql
+      relativeToChangelogFile: true
+  - include:
+      file: 063-planner-questions.sql
+      relativeToChangelogFile: true
+  - include:
+      file: 064-anchor-event-selection.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: 065-omerga-birthday-offers.sql
+      relativeToChangelogFile: true
+  - include:
+      file: 066-florist-packages.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: 067-omerga-florist-sets.sql
+      relativeToChangelogFile: true
+  - include:
+      file: 068-simple-planner-questions.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: 069-printing-product-selection.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: 070-planner-multiple-choices.yaml
+      relativeToChangelogFile: true

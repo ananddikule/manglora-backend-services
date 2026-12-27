@@ -1,0 +1,7 @@
+databaseChangeLog:
+  - changeSet:
+      id: 073-simple-planner-questions
+      author: manglora
+      changes:
+        - customChange:
+            class: com.janmeterai.service.mangalora_services.migration.SimplePlannerQuestions

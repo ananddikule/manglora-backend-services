@@ -23,7 +23,7 @@ class CatererTests {
     @Autowired ObjectMapper json;
     @Autowired WebApplicationContext context;
 
-    @Test void seedHasFiveCompletePlansForEveryKitchen() {
+    @Test void seedRetainsOriginalPlatesAndAddsPartyOptionsToOneDemoKitchen() {
         var studios = service.list().stream().filter(CatererProfile::demo).toList();
         assertEquals(10, studios.size());
         for (var row : studios) {
@@ -31,7 +31,10 @@ class CatererTests {
             assertEquals("Omerga", data.fields().get("City / village"));
             assertTrue(data.fields().get("Google Maps location").startsWith("https://www.google.com/maps/"));
             var packages = data.albums().get("Plate packages");
-            assertEquals(5, packages.size());
+            assertEquals(List.of("p0","p1","p2","p3","p4"),packages.subList(0,5));
+            if(row.id().equals(UUID.fromString("aaf2d829-d71e-5076-8788-1401cbb201cd")))
+                assertEquals(List.of("partyLunch","partyDinner"),packages.subList(5,packages.size()));
+            else assertEquals(5,packages.size());
             assertEquals(2,data.albums().get("Event packages").size());
             for(String pack:packages)assertFalse(data.albums().get(pack+"/Items").isEmpty());
         }

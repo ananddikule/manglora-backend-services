@@ -21,6 +21,10 @@ class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, HealthController.PATH).permitAll()
                         .requestMatchers(HttpMethod.POST,"/api/auth/login","/api/auth/register","/api/auth/register/verify","/api/auth/register/resend","/api/auth/refresh").permitAll()
                         .requestMatchers("/api/auth/me","/api/auth/logout","/api/auth/sessions/**","/api/auth/history/**").authenticated()
+                        .requestMatchers(HttpMethod.GET,"/api/planner/questionnaires").hasAnyRole("APP_USER","ADMIN","SUPER_ADMIN")
+                        .requestMatchers(HttpMethod.POST,"/api/planner/questionnaires").hasAnyRole("ADMIN","SUPER_ADMIN")
+                        .requestMatchers("/api/planner/questionnaires/**").hasRole("SUPER_ADMIN")
+                        .requestMatchers("/api/planner/**").hasRole("APP_USER")
                         .requestMatchers(HttpMethod.GET,"/api/explore","/api/explore/search","/api/explore/search/top","/api/explore/*/*",
                                 "/api/explore/*/*/reviews","/api/cart").hasRole("APP_USER")
                         .requestMatchers(HttpMethod.POST,"/api/explore/*/*/reviews","/api/explore/search/selection").hasRole("APP_USER")

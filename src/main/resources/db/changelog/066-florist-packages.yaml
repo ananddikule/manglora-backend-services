@@ -1,0 +1,7 @@
+databaseChangeLog:
+  - changeSet:
+      id: 071-florist-packages
+      author: manglora
+      changes:
+        - customChange:
+            class: com.janmeterai.service.mangalora_services.migration.FloristPackages

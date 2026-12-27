@@ -1,0 +1,7 @@
+databaseChangeLog:
+  - changeSet:
+      id: 069-anchor-event-selection
+      author: manglora
+      changes:
+        - customChange:
+            class: com.janmeterai.service.mangalora_services.migration.AnchorEventSelection
