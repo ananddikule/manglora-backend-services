@@ -26,6 +26,8 @@ import static org.junit.jupiter.api.Assertions.*;
         "MANGLORA_OTP_KEY=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
         "MANGLORA_JWT_SECRET=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
         "MANGLORA_OTP_EMAIL_ENABLED=true",
+        // Exercise real delivery even when Jenkins enables the shared OTP for its dev deployment.
+        "manglora.otp.test-mode=false",
         "manglora.otp.publish=false",
         "PLANNER_AI_ENABLED=false"
 })
