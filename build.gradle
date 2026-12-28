@@ -8,10 +8,9 @@ group = 'com.janmeterai.service'
 version = '0.0.1-SNAPSHOT'
 description = 'Mangalora_services'
 
-java {
-    toolchain {
-        languageVersion = JavaLanguageVersion.of(17)
-    }
+// Jenkins uses JDK 21. Keep the API and its tests compatible with the Java 17 image.
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
 }
 
 repositories {

@@ -84,7 +84,7 @@ The API runs Liquibase before readiness. The default context `schema` skips opti
 ### Jenkins
 
 1. Create a separate Pipeline from SCM job for `ananddikule/manglora-backend-services`, branch `main`, script path `Jenkinsfile`. Select `github-janmeter` for Git checkout. The pipeline uses `dockerhub-credentials` for the Docker Hub push only.
-2. Use an agent with Docker, Git, Bash, Python 3, curl, kubectl with Kustomize, and a JDK 17 toolchain available to Gradle. Janmeter's JDK 21 can remain installed alongside it. Confirm the kubeconfig points to the dev cluster.
+2. Use an agent with Docker, Git, Bash, Python 3, curl, kubectl with Kustomize, and a full JDK 17 or 21. Check `javac -version` as the Jenkins user. Gradle uses the active JDK for tests and compiles the API and shared entities with `--release 17`. The Docker build and runtime stay on Java 17. Confirm the kubeconfig points to the dev cluster.
 3. Keep **INTERNAL_ONLY** selected on first deploy. Jenkins checks the manifests and access, tests the API, builds and pushes a unique build-number/commit tag, applies the resources and verifies health.
 4. After step 4 below, clear **INTERNAL_ONLY** for builds that should expose the NodePort. Selecting it again returns the service to ClusterIP.
 
