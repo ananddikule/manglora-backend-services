@@ -2,19 +2,21 @@
 
 Start Mangalora_services first. Liquibase applies 050-registration-otp once. Deploy the Android client and API together because registration now returns a challenge before login.
 
-## Local development
+## Temporary developer verification
 
 Use an isolated development database via SPRING_DATASOURCE_URL, SPRING_DATASOURCE_USERNAME and SPRING_DATASOURCE_PASSWORD. Start the API with only dev active.
 
     SPRING_PROFILES_ACTIVE=dev ./gradlew bootRun
 
-Register using test details, then enter 000000. No Kafka broker or notification worker is needed. The resulting APP_USER persists in that database. Never expose dev publicly or point it at a production database. Use HTTPS before handling real credentials.
+With only `dev` active, register using test details and enter `000000`. Jenkins deployments using exactly the `dev` and `kubernetes` profiles can opt in by setting `MANGLORA_OTP_TEST_MODE=true`. The Kubernetes default in the absence of that setting is real delivery. All other profile combinations use real verification regardless of this flag.
+
+In test mode the server still requires a pending registration. It skips email confirmation and queues no notification jobs. The resulting `APP_USER` persists in that database. Anyone who can reach this test endpoint can create an account using someone else's contact details. Use isolated test accounts and restrict access. Disable test mode for real registrations. After switching between modes, register again to obtain a fresh challenge.
 
 ## API
 
 POST under /manglora-service/api/auth with JSON.
 
-* /register takes username, fullName, mobile, email and password. HTTP 202 returns challengeId, emailRequired, expiresIn and resendAfter in seconds.
+* /register takes fullName, mobile, email and password. Confirm the password on the client. The server ignores any username supplied by old clients and generates an internal identifier. HTTP 202 returns challengeId, emailRequired, expiresIn and resendAfter in seconds.
 * /register/resend takes challengeId. Allow 60 seconds between requests and two resends per registration. Only the current generation is accepted.
 * /register/verify takes challengeId, otp and, when required, emailOtp. Use strings to preserve leading zeros. HTTP 200 returns the login session. Codes expire after five minutes. Five incorrect attempts exhaust the challenge.
 

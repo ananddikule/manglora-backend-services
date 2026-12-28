@@ -36,7 +36,10 @@ public class SignupService {
     private final BCryptPasswordEncoder encoder=new BCryptPasswordEncoder(12);
     public SignupService(JdbcTemplate db,UserRepository users,DeviceSessions sessions,JwtAccess tokens,Environment env){
         this.db=db;this.users=users;this.sessions=sessions;this.tokens=tokens;
-        dev=Arrays.equals(env.getActiveProfiles(),new String[]{"dev"});
+        Set<String> profiles=Set.copyOf(Arrays.asList(env.getActiveProfiles()));
+        dev=profiles.equals(Set.of("dev")) ||
+                (profiles.equals(Set.of("dev","kubernetes")) &&
+                        env.getProperty("manglora.otp.test-mode",Boolean.class,false));
         email=!dev&&env.getProperty("manglora.otp.email",Boolean.class,true);
         key=env.getProperty("manglora.otp.key","");
     }
@@ -56,16 +59,14 @@ public class SignupService {
     }
     @Transactional
     public Challenge start(Details d,String source){
-        contact(d);
-        check(d.password()!=null&&d.password().length()>=8&&d.password().getBytes(StandardCharsets.UTF_8).length<=72);
+        signupContact(d);
+        check(d.password()!=null&&!d.password().isBlank()&&d.password().length()>=8&&d.password().getBytes(StandardCharsets.UTF_8).length<=72);
         UUID id=UUID.randomUUID();
         if(!dev){
             try{RegistrationOtp.code(key,id,1,Channel.WHATSAPP);}
             catch(IllegalStateException|IllegalArgumentException e){throw new ResponseStatusException(SERVICE_UNAVAILABLE);}
         }
-        String mobile=clean(d.mobile()),address=loginName(d.email()),user=loginName(d.username());
-        if(mobile.matches("[0-9]{10}"))mobile="+91"+mobile;
-        else if(!mobile.startsWith("+"))mobile="+"+mobile;
+        String mobile=canonicalMobile(d.mobile()),address=loginName(d.email()),user=newClientHandle();
         long now=System.currentTimeMillis();
         db.update("DELETE FROM signup_limits WHERE source=? AND reset_at<=?",source,now);
         if(db.update("UPDATE signup_limits SET requests=requests+1 WHERE source=? AND requests<15",source)==0){
@@ -73,11 +74,15 @@ public class SignupService {
                 throw new ResponseStatusException(TOO_MANY_REQUESTS);
             db.update("INSERT INTO signup_limits(source,reset_at,requests) VALUES(?,?,1)",source,now+3600000);
         }
-        if(users.findByUsername(user).isPresent()||users.findByEmail(address).isPresent()||
-            users.findByMobile(mobile).isPresent()||users.findByMobile(mobile.substring(1)).isPresent()||
-            (mobile.startsWith("+91")&&users.findByMobile(mobile.substring(3)).isPresent()))
+        if(users.findByEmail(address).isPresent()||
+            users.existsByMobileIn(mobileAliases(mobile)))
             throw new ResponseStatusException(CONFLICT);
-        db.update("DELETE FROM pending_signup WHERE expires_at<=? AND (mobile=? OR email=?)",now,mobile,address);
+        // An OTP issued in the other mode must be replaced with a fresh challenge.
+        // Deleting its pending row also removes any queued deliveries.
+        db.update("""
+            DELETE FROM pending_signup WHERE (expires_at<=? OR dev_only<>?)
+              AND (mobile=? OR email=?)
+            """,now,dev,mobile,address);
         if(!db.queryForList("SELECT id FROM pending_signup WHERE mobile=? OR email=?",UUID.class,mobile,address).isEmpty())
             throw new ResponseStatusException(TOO_MANY_REQUESTS);
         db.update("""
@@ -125,6 +130,8 @@ public class SignupService {
             db.update("UPDATE pending_signup SET attempts=attempts+1 WHERE id=?",p.id());
             throw new InvalidCode();
         }
+        // A contact can be assigned to another account while the OTP is pending.
+        if(users.existsByMobileIn(mobileAliases(p.mobile())))throw new ResponseStatusException(CONFLICT);
         UserEntity user=users.saveAndFlush(new UserEntity(p.name(),p.username(),p.email(),p.mobile(),p.hash(),UserRole.APP_USER));
         db.update("DELETE FROM pending_signup WHERE id=?",p.id());
         return tokens.issue(sessions.open(user,device,"REGISTERED"));

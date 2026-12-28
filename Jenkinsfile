@@ -9,6 +9,8 @@ pipeline {
     parameters {
         booleanParam(name: 'INTERNAL_ONLY', defaultValue: true,
             description: 'Use ClusterIP during initial owner setup. Otherwise expose the dev NodePort 30010.')
+        booleanParam(name: 'DEV_TEST_OTP', defaultValue: true,
+            description: 'Dev testing only. Accept a shared registration code without sending WhatsApp or email. Turn off before real signups.')
     }
     environment {
         DEPLOY_ENVIRONMENT = 'dev'
@@ -24,6 +26,10 @@ pipeline {
                 script {
                     def commit = sh(script: 'git rev-parse --short=8 HEAD', returnStdout: true).trim()
                     env.IMAGE = "${env.IMAGE_REPOSITORY}:${env.BUILD_NUMBER}-${commit}"
+                    env.MANGLORA_OTP_TEST_MODE = params.DEV_TEST_OTP == false ? 'false' : 'true'
+                    if (env.MANGLORA_OTP_TEST_MODE == 'true') {
+                        echo 'WARNING: dev registration skips contact ownership checks. Use test accounts only.'
+                    }
                 }
             }
         }

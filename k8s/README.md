@@ -75,7 +75,11 @@ bash k8s/setup-dev.sh
 
 The script prompts privately for the database password and creates `manglora-secrets`. It generates distinct random JWT and OTP keys once. To retain existing keys, supply `MANGLORA_JWT_SECRET` and `MANGLORA_OTP_KEY` through your secret manager before setup. Each must contain at least 32 random bytes encoded in Base64. Back up the keys securely. Re-running the script preserves existing secrets. Only the API receives the JWT key.
 
-**Local settings stay unchanged.** Normal local runs use the existing `application.properties`. The existing single `dev` profile is reserved for local test OTPs. The container loads `application-dev.properties` with the two profiles `dev,kubernetes`. This keeps the fixed OTP shortcut out of cluster registrations. Docker copies only the deployment properties. Avoid packaging a local Gradle JAR into an image because that JAR can include local credentials.
+**Local settings stay unchanged.** Normal local runs use the existing `application.properties`. The single `dev` profile uses a test OTP. The container loads `application-dev.properties` with the two profiles `dev,kubernetes`. Docker copies only the deployment properties. Avoid packaging a local Gradle JAR into an image because that JAR can include local credentials.
+
+**Temporary registration testing.** The Jenkins dev job enables `DEV_TEST_OTP` by default. Register with a test email and mobile number, then enter `000000` on the verification screen. No notification worker is needed for this mode. Anyone with access to the endpoint can register unverified contact details. Restrict tunnel access to testers and use disposable accounts.
+
+To restore delivery, uncheck `DEV_TEST_OTP` in **Build with Parameters**, redeploy and start a fresh registration. This does not retroactively verify test accounts. Manual deployments default to real delivery unless `MANGLORA_OTP_TEST_MODE=true` is set. The deployment switch applies only to the API with exactly the `dev,kubernetes` profiles.
 
 The API runs Liquibase before readiness. The default context `schema` skips optional Omerga demo fixtures. For a dedicated demo database, change `MANGLORA_LIQUIBASE_CONTEXTS` in `k8s/dev/config.env` to `omerga-demo` and redeploy. Changing the context later does not delete seeded records. Kustomize changes the ConfigMap name when configuration changes, triggering a rollout.
 
@@ -131,7 +135,7 @@ For a LAN node on 192.168.0.105, check `http://192.168.0.105:30010/manglora-serv
 
 ## 5. Enable registration notifications
 
-Existing users can sign in without the worker. New registrations require the delivery worker, Kafka topic `manglora.registration.otp.v1`, a configured Meta authentication template and, by default, SMTP. Verify Kafka topic creation or provision that topic on the existing dev broker. The worker validates the API schema and updates the OTP outbox.
+Existing users can sign in without the worker. Registrations with real codes require the delivery worker, Kafka topic `manglora.registration.otp.v1`, a configured Meta authentication template and, by default, SMTP. Verify Kafka topic creation or provision that topic on the existing dev broker. The worker validates the API schema and updates the OTP outbox.
 
 The worker source is a separate folder. The API Jenkins job builds only the API. Build the worker on a machine with both checkouts, using Docker BuildKit with named build contexts. It compiles against the API's `shared-entities` directory.
 

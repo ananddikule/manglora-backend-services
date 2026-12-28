@@ -111,6 +111,20 @@ class DeployTests(unittest.TestCase):
         self.assertIn("containerPort: 8080", out)
         self.assertIn("type: NodePort", out)
 
+    def test_developer_otp_is_switchable_and_scoped_to_jenkins_dev(self):
+        pipeline = (ROOT / "Jenkinsfile").read_text()
+        self.assertIn("booleanParam(name: 'DEV_TEST_OTP', defaultValue: true", pipeline)
+        self.assertIn("env.MANGLORA_OTP_TEST_MODE = params.DEV_TEST_OTP", pipeline)
+        enabled = self.invoke("render", INTERNAL_ONLY="false", MANGLORA_OTP_TEST_MODE="true")
+        disabled = self.invoke("render", INTERNAL_ONLY="false", MANGLORA_OTP_TEST_MODE="false")
+        self.assertEqual(self.invoke("render", INTERNAL_ONLY="false"), disabled)
+        self.assertIn('MANGLORA_OTP_TEST_MODE: "true"', enabled)
+        self.assertIn('MANGLORA_OTP_TEST_MODE: "false"', disabled)
+        config = r"name: (manglora-config-[a-z0-9]+)"
+        self.assertNotEqual(re.search(config, enabled)[1], re.search(config, disabled)[1])
+        self.invoke("render", MANGLORA_OTP_TEST_MODE="invalid", success=False)
+        self.invoke("render", DEPLOY_ENVIRONMENT="prod", MANGLORA_OTP_TEST_MODE="true", success=False)
+
     def test_invalid_parameters_fail_before_use(self):
         for args in (dict(IMAGE=""), dict(IMAGE="x/y:latest"), dict(IMAGE="x/y:tag\nfoo"),
                      dict(DEPLOY_ENVIRONMENT="prod"), dict(INTERNAL_ONLY="typo"), dict(KUBE_CONTEXT="")):

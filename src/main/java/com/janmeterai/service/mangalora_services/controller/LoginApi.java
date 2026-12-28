@@ -88,7 +88,7 @@ public class LoginApi {
         service.logout(user, sessionId);
     }
 
-    @PostMapping("/auth/account")
+    @PostMapping({"/auth/account","/client/account"})
     Login change(@AuthenticationPrincipal UserEntity actor, @RequestBody Changes d,
             @RequestHeader(value="X-Device-Name",required=false) String device) throws JOSEException {
         return service.change(actor, d, device);

@@ -10,13 +10,21 @@ The notification service requires MANGLORA_DB_USER and MANGLORA_DB_PASSWORD. Set
 
 Spring Boot listens on port 8080 unless SERVER_PORT overrides it. Provide MANGLORA_JWT_SECRET as Base64 for at least 32 random bytes. Without it a random key is generated on each launch. All replicas must share the same signing key. Keep secrets out of version control.
 
-All routes below are relative to the /manglora-service context path. Send JSON. POST /api/auth/login accepts username (username or email) and password. POST /api/auth/register accepts username, password, fullName, mobile and email, and grants only APP_USER. Both return accessToken, expiresAt, refreshToken, refreshExpiresAt and user. Both expiration times are Unix seconds. X-Device-Name is an optional display label. Each sign-in creates a separate session, including repeated sign-ins from the same model.
+All routes below are relative to the `/manglora-service` context path and accept JSON.
+
+- `POST /api/auth/register` takes `fullName`, `mobile`, `email` and `password`. The app confirms the password locally. The server generates a permanent internal username for directory and booking references. The initial 202 response contains only an OTP challenge.
+- `POST /api/auth/register/verify` completes registration as an `APP_USER` and returns a session. See [Registration](REGISTRATION.md) for the temporary developer OTP settings, expiry and resend rules.
+- `POST /api/auth/login` takes `username` (alias `identifier`) and `password`. Use an email address or mobile number. Email matching ignores case. Indian numbers work as ten local digits, with 91 or with +91. The API rejects ambiguous matches. Existing account usernames still work, including staff and provider usernames. Generated customer handles cannot be used to sign in.
+
+Successful verification and login return `accessToken`, `expiresAt`, `refreshToken`, `refreshExpiresAt` and `user`. Both expiration times are Unix seconds. `X-Device-Name` is an optional display label. Each sign-in creates a separate session, including repeated sign-ins from the same model.
 
 The access JWT lasts up to 15 minutes. Send Authorization with Bearer followed by the JWT for protected calls. GET /api/auth/me returns the current user. POST /api/auth/refresh accepts a JSON object with refreshToken, without a bearer header. Save the new refresh token immediately after each successful response. Sessions expire 30 days after sign-in, regardless of rotation. The server stores SHA-256 digests and locks the session row during rotation. Presenting any previously consumed token invalidates that entire session. Never retry a refresh request with a consumed token. If a rotation response is lost, a fresh login may be required.
 
 Android persists only the encrypted refresh token, using AES-GCM with an Android Keystore key. Foreground validation renews shortly before expiry. After process restart, Android exchanges the saved credential and reloads the account. Requests share a renewal lock and retry a rejected access JWT once.
 
 GET /api/auth/sessions lists the current user's devices. DELETE /api/auth/sessions/{id} ends a single session. POST /api/auth/logout revokes the calling session. Offline sign-out clears local credentials but cannot guarantee remote revocation. Remove that device from another signed-in device if necessary. Changing account credentials invalidates previous sessions and issues a new pair. Deactivation invalidates every session. Deploy the main service before installing the new client. Users with older access-only credentials must sign in again.
+
+An `APP_USER` can change their own contact details and password with `POST /api/client/account`. Send the bearer token and a JSON body containing `currentPassword` plus one or more of `email`, `mobile` and `newPassword`. An omitted or empty new password leaves the password unchanged. A replacement must differ from the current password and contain at least 8 characters and at most 72 UTF-8 bytes. Local ten-digit numbers receive the same +91 prefix as at signup. Client full names and usernames are fixed at creation. Success returns the updated user and a fresh token pair, revoking all previous sessions. Invalid or unchanged input returns 400, an incorrect current password returns 403 and duplicate contact details return 409.
 
 GET /api/users is available to ADMIN and SUPER_ADMIN. Only SUPER_ADMIN can POST /api/users or PUT /api/users/{id}. SUPER_ADMIN and ADMIN can POST /api/auth/account to change their own fullName, username, email, mobile or newPassword. Every change requires currentPassword. Both tokens are replaced and other sessions end. WhatsApp and SMTP settings are device-local. ADMIN can view non-secret details and only SUPER_ADMIN can change them. Roles are SUPER_ADMIN, ADMIN, EVENT_MANAGER, APP_USER and SERVICE_PROVIDER. A second SUPER_ADMIN cannot be created. Hall, Photographer, Mehendi, Decorator, Caterer and Makeup Artist profiles sync to the backend. Other service profiles and bookings remain local to the Android device. Profile linking for SERVICE_PROVIDER is pending.
 
@@ -116,6 +124,15 @@ Use `GET /manglora-service/api/cart?summary=true` for the badge and selection bu
 `GET` returns an array grouped by provider across cities. Each group has `service`, `id`, `name`, `city`, `address`, current public profile `data` and an `items` array of `{group,itemId,variantId}` selections. Resolve prices using the current profile. Count all entries in the `items` arrays for the cart badge. Unavailable items are omitted, including any group with no remaining items. Cart changes do not reserve stock or dates.
 
 The migration retains earlier provider-only entries separately for rollback. Customers must choose their own service, item or package before it can appear in the current cart.
+
+## Private customer photos
+
+Only the signed-in `APP_USER` can read or replace their own portrait. `GET /api/client/photo` returns a JPEG with `Cache-Control: no-store`, or 204 if no photo has been saved.
+
+1. Request `POST /api/client/photo/challenge` for a single-use `id`, a random `turn` (`LEFT` or `RIGHT`) and a `blinkFirst` flag. A new attempt replaces the previous challenge for the same session.
+2. Android checks the movements locally and asks the customer to approve the final frame. Only that square JPEG (160–1024 pixels per side, up to 512 KiB) is sent to `PUT /api/client/photo/{id}` within three minutes. The server validates the file and re-encodes the pixels to discard metadata. Success returns 204. A 409 means the customer must repeat the camera check.
+
+This API checks session ownership and challenge freshness. It cannot independently confirm the camera movements and must never confer verified identity or account access.
 
 ## Profile photos
 

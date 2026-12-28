@@ -1,3 +1,5 @@
 package com.janmeterai.service.mangalora_services.model;
 
-public record Credentials(String username, String password) {}
+import com.fasterxml.jackson.annotation.JsonAlias;
+
+public record Credentials(@JsonAlias("identifier") String username, String password) {}

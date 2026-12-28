@@ -213,3 +213,6 @@ databaseChangeLog:
   - include:
       file: 071-omerga-snack-plates.yaml
       relativeToChangelogFile: true
+  - include:
+      file: 072-client-photos.sql
+      relativeToChangelogFile: true

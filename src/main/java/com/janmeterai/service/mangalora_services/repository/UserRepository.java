@@ -22,5 +22,6 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
         @org.springframework.data.repository.query.Param("clientRole") com.janmeterai.service.shared.UserRole clientRole);
     Optional<UserEntity> findByUsername(String username);
     Optional<UserEntity> findByEmail(String email);
-    Optional<UserEntity> findByMobile(String mobile);
+    java.util.List<UserEntity> findAllByUsernameOrMobileIn(String username, java.util.Collection<String> numbers);
+    boolean existsByMobileIn(java.util.Collection<String> numbers);
 }

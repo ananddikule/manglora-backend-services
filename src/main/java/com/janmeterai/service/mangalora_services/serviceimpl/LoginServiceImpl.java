@@ -54,10 +54,25 @@ public class LoginServiceImpl implements LoginService {
         return users.saveAndFlush(user);
     }
 
+    private UserEntity loginAccount(String input) {
+        String key=loginName(input);
+        if(key.isEmpty() || key.length()>254)return null;
+        if(key.contains("@"))return users.findByEmail(key).orElse(null);
+        String number=key.replaceAll("[ ()-]","");
+        if(number.matches("[+]?[0-9]{7,15}")){
+            // A legacy numeric username or a differently formatted duplicate may
+            // identify a second account. Never select one by order or password.
+            var matches=users.findAllByUsernameOrMobileIn(key,mobileAliases(canonicalMobile(number)));
+            return matches.size()==1 ? matches.get(0) : null;
+        }
+        var user=users.findByUsername(key).orElse(null);
+        if(user!=null && user.getRole()==UserRole.APP_USER && internalClientHandle(key))return null;
+        return user;
+    }
+
     @Override
     public Login login(Credentials credentials, String device) throws JOSEException {
-        String key = loginName(credentials.username());
-        var user = (key.contains("@") ? users.findByEmail(key) : users.findByUsername(key)).orElse(null);
+        var user = loginAccount(credentials.username());
         String password = credentials.password();
         if (password == null || password.getBytes(StandardCharsets.UTF_8).length > 72
                 || !encoder.matches(password, user == null ? dummy : user.passwordHash())
@@ -118,7 +133,7 @@ public class LoginServiceImpl implements LoginService {
     @Override
     @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public Login change(UserEntity actor, Changes d, String device) throws JOSEException {
-        UserEntity self=users.findById(actor.getId()).orElseThrow(()->new ResponseStatusException(UNAUTHORIZED));
+        UserEntity self=users.findLockedById(actor.getId()).orElseThrow(()->new ResponseStatusException(UNAUTHORIZED));
         if(!self.isActive() || self.getRole()!=actor.getRole() || self.getAuthVersion()!=actor.getAuthVersion())
             throw new ResponseStatusException(UNAUTHORIZED);
         if(d.currentPassword()==null || d.currentPassword().getBytes(StandardCharsets.UTF_8).length>72
@@ -129,6 +144,15 @@ public class LoginServiceImpl implements LoginService {
         String mobile=d.mobile()==null?self.getMobile():clean(d.mobile());
         String name=d.fullName()==null?self.getFullName():clean(d.fullName());
         contact(new Details(username,name,mobile,email,null,null,null));
+        if(self.getRole()==UserRole.APP_USER){
+            check(d.username()==null && d.fullName()==null);
+            if(d.newPassword()!=null && !d.newPassword().isEmpty())
+                check(!d.newPassword().isBlank() && !d.newPassword().equals(d.currentPassword()));
+            if(!canonicalMobile(mobile).equals(canonicalMobile(self.getMobile()))){
+                mobile=canonicalMobile(mobile);
+                if(users.existsByMobileIn(mobileAliases(mobile)))throw new ResponseStatusException(CONFLICT);
+            }else mobile=self.getMobile();
+        }
         String replacement=d.newPassword()==null||d.newPassword().isEmpty()?null:hash(d.newPassword());
         check(replacement!=null || !name.equals(self.getFullName()) || !mobile.equals(self.getMobile())
                 || !username.equals(self.getUsername()) || !email.equals(self.getEmail()));
@@ -168,6 +192,7 @@ public class LoginServiceImpl implements LoginService {
         UserEntity user=editable(id);
         check(user.getUsername().equals(loginName(d.username())));
         contact(d);
+        if(user.getRole()==UserRole.APP_USER)check(user.getFullName().equals(clean(d.fullName())));
         user.updateContact(d.fullName(),d.email(),d.mobile());
         if(d.active()!=null)user.setActive(d.active());
         return saveAccount(user);

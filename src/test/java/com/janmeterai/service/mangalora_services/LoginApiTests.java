@@ -88,6 +88,26 @@ class LoginApiTests {
                 new BCryptPasswordEncoder().encode(password),UserRole.SERVICE_PROVIDER));
         api.perform(get("/api/users").header("Authorization",login("provider",200))).andExpect(status().isForbidden());
     }
+    @Test void localMobileAndLegacyLoginsResolveExactlyOneAccount() throws Exception {
+        String hash=new BCryptPasswordEncoder(4).encode(password);
+        var customer=users.saveAndFlush(new UserEntity("Owner","mobileowner","mobileowner@example.org",
+                "9034567801",hash,UserRole.APP_USER));
+        api.perform(post("/api/auth/login").contentType("application/json")
+                .content("{\"identifier\":\"+919034567801\",\"password\":\""+password+"\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.user.id").value(customer.getId().toString()));
+        users.saveAndFlush(new UserEntity("Numeric Login","9034567801","numeric@example.org",
+                "9034567802",hash,UserRole.ADMIN));
+        login("9034567801",401);
+        login("mobileowner",200);
+        login("numeric@example.org",200);
+        var duplicate=users.saveAndFlush(new UserEntity("Other","duplicatecontact","duplicatecontact@example.org",
+                "+919034567801",hash,UserRole.APP_USER));
+        login("+919034567801",401);
+        login("919034567801",401);
+        duplicate.setActive(false);
+        users.saveAndFlush(duplicate);
+        login("duplicatecontact@example.org",401);
+    }
     @Test @org.springframework.transaction.annotation.Transactional
     void ownerCanCreateAndDeactivateProvider() throws Exception {
         var owner=users.findByUsername("ananddikule").orElseThrow();
@@ -142,6 +162,80 @@ class LoginApiTests {
                 .contentType("application/json").content("{}")).andExpect(status().isForbidden());
     }
 
+    @Test void clientChangesOwnContactAndPasswordAndRevokesAllOldSessions() throws Exception {
+        var client=users.saveAndFlush(new UserEntity("Owner","contactclient","before@example.org",
+                "9012345001",new BCryptPasswordEncoder(4).encode(password),UserRole.APP_USER));
+        String first=login("contactclient",200);
+        String other=login("before@example.org",200);
+        String url="/api/client/account";
+        String contact=api.perform(post(url).header("Authorization",first).contentType("application/json")
+                .content("""
+                    {"email":"After@Example.org","mobile":"9012345002","currentPassword":"%s","newPassword":""}
+                    """.formatted(password)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.user.id").value(client.getId().toString()))
+                .andExpect(jsonPath("$.user.role").value("APP_USER")).andExpect(jsonPath("$.user.fullName").value("Owner"))
+                .andExpect(jsonPath("$.user.username").value("contactclient"))
+                .andExpect(jsonPath("$.user.email").value("after@example.org"))
+                .andExpect(jsonPath("$.user.mobile").value("+919012345002"))
+                .andExpect(jsonPath("$.user.passwordHash").doesNotExist()).andReturn().getResponse().getContentAsString();
+        for(String token:java.util.List.of(first,other))
+            api.perform(get("/api/auth/me").header("Authorization",token)).andExpect(status().isUnauthorized());
+        login("before@example.org",401);
+        login("9012345001",401);
+        login("9012345002",200);
+        String tablet=login("after@example.org",200);
+        String updated="Bearer "+JsonPath.read(contact,"$.accessToken");
+        String refresh=JsonPath.read(contact,"$.refreshToken");
+        String next=password+"x";
+        String result=api.perform(post(url).header("Authorization",updated).contentType("application/json")
+                .content("""
+                    {"currentPassword":"%s","newPassword":"%s"}
+                    """.formatted(password,next)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.refreshToken").isNotEmpty())
+                .andExpect(jsonPath("$.user.email").value("after@example.org"))
+                .andExpect(jsonPath("$.user.mobile").value("+919012345002"))
+                .andReturn().getResponse().getContentAsString();
+        api.perform(post("/api/auth/refresh").contentType("application/json")
+                .content("{\"refreshToken\":\""+refresh+"\"}")).andExpect(status().isUnauthorized());
+        for(String token:java.util.List.of(updated,tablet))
+            api.perform(get("/api/auth/me").header("Authorization",token)).andExpect(status().isUnauthorized());
+        api.perform(get("/api/auth/me").header("Authorization","Bearer "+JsonPath.read(result,"$.accessToken")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(client.getId().toString()));
+        login("contactclient",401);
+        api.perform(post("/api/auth/login").contentType("application/json")
+                .content("{\"username\":\"contactclient\",\"password\":\""+next+"\"}")).andExpect(status().isOk());
+    }
+
+    @Test void clientAccountRejectsUnauthorizedChangesConflictsAndInvalidInput() throws Exception {
+        String hash=new BCryptPasswordEncoder(4).encode(password);
+        var client=users.saveAndFlush(new UserEntity("Registered Name","lockedclient","locked@example.org",
+                "+919012345003",hash,UserRole.APP_USER));
+        users.saveAndFlush(new UserEntity("Other","otherstaff","otherstaff@example.org","9012345004",hash,UserRole.ADMIN));
+        String url="/api/client/account",token=login("lockedclient",200);
+        api.perform(post(url).contentType("application/json").content("{}")).andExpect(status().isUnauthorized());
+        api.perform(post(url).header("Authorization",login("otherstaff",200)).contentType("application/json")
+                .content("{}")).andExpect(status().isForbidden());
+        api.perform(post("/api/auth/account").header("Authorization",token).contentType("application/json")
+                .content("{}")).andExpect(status().isForbidden());
+        api.perform(post(url).header("Authorization",token).contentType("application/json")
+                .content("{\"currentPassword\":\"wrong\",\"email\":\"new@example.org\"}")).andExpect(status().isForbidden());
+        String change="{\"currentPassword\":\""+password+"\",\"%s\":\"%s\"}";
+        for(String input:java.util.List.of(change.formatted("email","OTHERSTAFF@example.org"),
+                change.formatted("mobile","+919012345004"),change.formatted("mobile","9012345004")))
+            api.perform(post(url).header("Authorization",token).contentType("application/json").content(input))
+                    .andExpect(status().isConflict());
+        for(String input:java.util.List.of(change.formatted("email","invalid"),change.formatted("mobile","0123"),
+                change.formatted("mobile","9012345003"),change.formatted("fullName","New Name"),
+                change.formatted("username","othername"),change.formatted("newPassword","short"),
+                change.formatted("newPassword",password),change.formatted("newPassword","x".repeat(73))))
+            api.perform(post(url).header("Authorization",token).contentType("application/json").content(input))
+                    .andExpect(status().isBadRequest());
+        api.perform(get("/api/auth/me").header("Authorization",token)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.fullName").value(client.getFullName()))
+                .andExpect(jsonPath("$.mobile").value(client.getMobile()))
+                .andExpect(jsonPath("$.email").value(client.getEmail()));
+    }
+
     @Test @org.springframework.transaction.annotation.Transactional
     void scopedDirectoriesAndIndependentStatus() throws Exception {
         var encoder=new BCryptPasswordEncoder();
@@ -163,6 +257,11 @@ class LoginApiTests {
                 .andExpect(jsonPath("$[*].passwordHash").doesNotExist());
         }
         String url="/api/users/"+client.getId()+"/status";
+        api.perform(put("/api/users/"+client.getId()).header("Authorization",token)
+                .contentType("application/json").content("""
+                    {"username":"scopeclient","fullName":"Renamed","mobile":"0000000241","email":"scope@example.org"}
+                    """)).andExpect(status().isBadRequest());
+        assertEquals("Client",users.findById(client.getId()).orElseThrow().getFullName());
         String off="{\"active\":false}";
         api.perform(put(url).header("Authorization",admin).contentType("application/json").content(off))
             .andExpect(status().isForbidden());

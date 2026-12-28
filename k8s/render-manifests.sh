@@ -7,6 +7,12 @@ require_image
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 cp "$MANIFEST_DIR"/*.yaml "$MANIFEST_DIR/config.env" "$tmp/"
+if [[ "$SERVICE_NAME" == manglora-service ]]; then
+  case "${MANGLORA_OTP_TEST_MODE:-false}" in
+    true|false) printf '\nMANGLORA_OTP_TEST_MODE=%s\n' "${MANGLORA_OTP_TEST_MODE:-false}" >> "$tmp/config.env" ;;
+    *) echo 'MANGLORA_OTP_TEST_MODE must be true or false' >&2; exit 2 ;;
+  esac
+fi
 cat >> "$tmp/kustomization.yaml" <<YAML
 images:
   - name: $SERVICE_NAME
