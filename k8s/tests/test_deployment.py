@@ -1,4 +1,5 @@
 """Exercise real Kustomize rendering and simulated rollouts without a registry or cluster."""
+import base64
 import os
 from pathlib import Path
 import re
@@ -30,6 +31,7 @@ assert args[:2] == ["--context=fake-dev", "--namespace=default"]
 a = args[2:]
 if a[:2] == ["get","secret"]:
     if "--ignore-not-found" in a:
+        if os.environ.get("DENY_LOOKUP"): sys.exit("Forbidden")
         if os.environ.get("EXISTS"): print("secret/manglora-secrets")
     elif os.environ.get("NO_KEYS") != a[2]:
         print(".dockerconfigjson", "MANGLORA_DB_URL", "MANGLORA_DB_USER", "MANGLORA_DB_PASSWORD",
@@ -40,6 +42,9 @@ elif a == ["create","-f","-"]:
     obj=json.load(sys.stdin)
     assert obj["metadata"]=={"name":"manglora-secrets","namespace":"default"}
     values=obj["stringData"]
+    for name in ("MANGLORA_DB_USER", "MANGLORA_DB_URL", "MANGLORA_JWT_SECRET"):
+        if name in os.environ: assert values[name] == os.environ[name]
+    assert values["MANGLORA_OTP_KEY"]
     assert values["MANGLORA_JWT_SECRET"] != values["MANGLORA_OTP_KEY"]
     assert values["MANGLORA_DB_PASSWORD"]=="_local_fixture_"
     print("Created test secret")
@@ -145,6 +150,30 @@ class DeployTests(unittest.TestCase):
         out = self.invoke(script="setup-dev.sh", **config)
         self.assertIn("Created test secret", out)
         self.assertNotIn("_local_fixture_", self.calls() + out)
+
+    def test_jenkins_prepares_api_secret_before_preflight(self):
+        pipeline = (ROOT / "Jenkinsfile").read_text()
+        bootstrap = pipeline.index("bash k8s/setup-dev.sh")
+        self.assertLess(bootstrap, pipeline.index("bash k8s/deploy.sh check"))
+        for credential, variable in (("db-username", "DB_USER"), ("db-password", "DB_PASSWORD"),
+                                     ("jwt-secret", "JWT_SECRET")):
+            self.assertIn(f"string(credentialsId: 'manglora-{credential}', variable: 'MANGLORA_{variable}')",
+                          pipeline[:bootstrap])
+        jwt = base64.b64encode(b"j" * 32).decode()
+        out = self.invoke(script="setup-dev.sh", MANGLORA_DB_URL="jdbc:postgresql://db:5432/mangalora",
+                          MANGLORA_DB_USER="fixture_role", MANGLORA_DB_PASSWORD="_local_fixture_",
+                          MANGLORA_JWT_SECRET=jwt)
+        self.assertIn("Created test secret", out)
+        for value in ("_local_fixture_", "fixture_role", jwt):
+            self.assertNotIn(value, self.calls() + out)
+
+    def test_setup_stops_on_denied_lookup_or_bad_key(self):
+        config = dict(MANGLORA_DB_URL="jdbc:postgresql://db:5432/mangalora",
+                      MANGLORA_DB_USER="test", MANGLORA_DB_PASSWORD="_local_fixture_")
+        self.invoke(script="setup-dev.sh", success=False, DENY_LOOKUP="yes", **config)
+        self.assertNotIn("create -f", self.calls())
+        out = self.invoke(script="setup-dev.sh", success=False, MANGLORA_JWT_SECRET="short", **config)
+        self.assertNotIn("Created test secret", out)
 
     @unittest.skipUnless((ROOT.parent / "manglora_ai_notificationservice/k8s/dev").is_dir(),
                          "notification service is a separate checkout")

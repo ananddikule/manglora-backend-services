@@ -16,7 +16,7 @@ Run these commands from the API checkout, the directory containing `gradlew` and
 
 ## 1. Check the target
 
-The Jenkins job uses the existing `janmeter-kubeconfig` file credential and `dockerhub-credentials` username/password credential. For manual deployment, choose the same dev context explicitly. Replace the example context with the name shown by kubectl.
+Jenkins targets the `janmeter` context in the `janmeter-kubeconfig` file credential and the `default` namespace. For manual deployment, choose the same dev cluster explicitly. Replace the example context with the name shown by kubectl.
 
 ```bash
 kubectl config get-contexts
@@ -38,7 +38,25 @@ The Janmeter repository treats GKE as a separate UAT environment. For a dev clus
 
 ## 2. Prepare the database and keys once
 
-Use a dedicated `mangalora` database and a Manglora role that owns its tables and can migrate the public schema. Back up an existing database before deployment. For PostgreSQL on the Ubuntu host, allow connections from the pod network and use the host address reachable from pods. For example, if that server is still at 192.168.0.105, use the following settings.
+Use a dedicated `mangalora` database and a Manglora role that owns its tables and can migrate the public schema. Back up an existing database before deployment. Jenkins uses `jdbc:postgresql://192.168.0.105:5432/mangalora`. Confirm that PostgreSQL accepts connections from the pod network.
+
+### Jenkins setup
+
+Use these **Secret text** credentials for the first build.
+
+| Jenkins ID | Value |
+| --- | --- |
+| `manglora-db-username` | Manglora PostgreSQL role |
+| `manglora-db-password` | Password for that role |
+| `manglora-jwt-secret` | Manglora signing key, at least 32 random bytes encoded in Base64 |
+
+Jenkins checks for `manglora-secrets` before the deployment check. If absent, it binds the three credentials, runs `k8s/setup-dev.sh` and generates the independent OTP key. This first build needs permission to create Secrets in `default`. If the deployer has read-only access to Secrets, have a cluster operator run the manual setup below once. A failed lookup stops the build.
+
+Later builds leave the existing Secret untouched, even if Jenkins credentials change. For rotation, update the relevant keys in Kubernetes deliberately and restart affected workloads. Preserve the OTP key across deployments.
+
+### Manual alternative
+
+From the API checkout with the dev context selected, run the following once.
 
 ```bash
 export MANGLORA_DB_URL='jdbc:postgresql://192.168.0.105:5432/mangalora'
@@ -56,8 +74,8 @@ The API runs Liquibase before readiness. The default context `schema` skips opti
 
 ### Jenkins
 
-1. Make the API changes available to Jenkins through the backend Git repository. Create a separate Pipeline from SCM job for `ananddikule/manglora-backend-services`, branch `main`, script path `Jenkinsfile`.
-2. Use an agent with Docker, Git, Bash, Python 3, curl, kubectl with Kustomize, and a JDK 17 toolchain available to Gradle. Janmeter's JDK 21 can remain installed alongside it. Allow the job to use the two credential IDs from step 1. Confirm the kubeconfig points to the dev cluster.
+1. Create a separate Pipeline from SCM job for `ananddikule/manglora-backend-services`, branch `main`, script path `Jenkinsfile`. Select `github-janmeter` for Git checkout. The pipeline uses `dockerhub-credentials` for the Docker Hub push only.
+2. Use an agent with Docker, Git, Bash, Python 3, curl, kubectl with Kustomize, and a JDK 17 toolchain available to Gradle. Janmeter's JDK 21 can remain installed alongside it. Confirm the kubeconfig points to the dev cluster.
 3. Keep **INTERNAL_ONLY** selected on first deploy. Jenkins checks the manifests and access, tests the API, builds and pushes a unique build-number/commit tag, applies the resources and verifies health.
 4. After step 4 below, clear **INTERNAL_ONLY** for builds that should expose the NodePort. Selecting it again returns the service to ClusterIP.
 

@@ -12,6 +12,7 @@ pipeline {
     }
     environment {
         DEPLOY_ENVIRONMENT = 'dev'
+        KUBE_CONTEXT = 'janmeter'
         K8S_NAMESPACE = 'default'
         MANGLORA_COMPONENT = 'api'
         IMAGE_REPOSITORY = 'docker.io/ananddikule/manglora-service'
@@ -26,22 +27,45 @@ pipeline {
                 }
             }
         }
-        stage('Check deployment and tools') {
+        stage('Check tools') {
             steps {
                 sh '''
                     set -eu
                     java -version
                     docker --version
-                    kubectl version --client
                     curl --version
                     python3 k8s/tests/test_deployment.py
                 '''
+            }
+        }
+        stage('Prepare dev and check deployment') {
+            steps {
                 withCredentials([file(credentialsId: 'janmeter-kubeconfig', variable: 'KUBECONFIG')]) {
-                    sh '''
-                        set -eu
-                        export KUBE_CONTEXT="$(kubectl config current-context)"
-                        bash k8s/deploy.sh check
-                    '''
+                    sh 'kubectl version --client'
+                    script {
+                        // Only a successful lookup with no result means the Secret is absent.
+                        def existing = sh(returnStdout: true, script: '''
+                            kubectl --context="$KUBE_CONTEXT" --namespace="$K8S_NAMESPACE" \
+                                get secret manglora-secrets --ignore-not-found -o name
+                        ''').trim()
+                        if (!existing) {
+                            withCredentials([
+                                string(credentialsId: 'manglora-db-username', variable: 'MANGLORA_DB_USER'),
+                                string(credentialsId: 'manglora-db-password', variable: 'MANGLORA_DB_PASSWORD'),
+                                string(credentialsId: 'manglora-jwt-secret', variable: 'MANGLORA_JWT_SECRET')
+                            ]) {
+                                sh '''
+                                    set +x
+                                    set -eu
+                                    : "${MANGLORA_DB_PASSWORD:?Empty manglora-db-password}"
+                                    : "${MANGLORA_JWT_SECRET:?Empty manglora-jwt-secret}"
+                                    export MANGLORA_DB_URL='jdbc:postgresql://192.168.0.105:5432/mangalora'
+                                    bash k8s/setup-dev.sh
+                                '''
+                            }
+                        }
+                    }
+                    sh 'bash k8s/deploy.sh check'
                 }
             }
         }
@@ -71,11 +95,7 @@ pipeline {
         stage('Deploy and verify dev') {
             steps {
                 withCredentials([file(credentialsId: 'janmeter-kubeconfig', variable: 'KUBECONFIG')]) {
-                    sh '''
-                        set -eu
-                        export KUBE_CONTEXT="$(kubectl config current-context)"
-                        bash k8s/deploy.sh deploy
-                    '''
+                    sh 'bash k8s/deploy.sh deploy'
                 }
             }
         }
