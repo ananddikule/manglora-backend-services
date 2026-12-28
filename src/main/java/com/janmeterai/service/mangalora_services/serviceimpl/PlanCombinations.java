@@ -38,17 +38,16 @@ final class PlanCombinations {
         BigDecimal budget=request.budget();
         List<Line> base=groups.stream().map(items->items.get(0)).toList();
         BigDecimal minimum=base.stream().map(Line::amount).reduce(BigDecimal.ZERO,BigDecimal::add);
-        if(minimum.compareTo(budget)>0)return Result.unavailable(new Issue("BUDGET","","","budget",
-                "The lowest matching estimate is ₹"+minimum.toPlainString()+". Increase the budget by ₹"
-                        +minimum.subtract(budget).toPlainString()+" or adjust your choices."));
+        boolean affordable=minimum.compareTo(budget)<=0;
         List<Option> plans=new ArrayList<>(limit);
         plans.add(new Option("Lowest estimate",minimum,base));
-        if(plans.size()<limit && !savingsFirst(request)){
+        if(affordable && plans.size()<limit && !savingsFirst(request)){
             prioritize(request,groups,base,minimum,plans);
             if(plans.size()<limit && request.eventPin()!=null)nearby(request,groups,base,minimum,plans);
             if(plans.size()<limit && groups.size()>1)compareServices(groups,budget,base,minimum,plans,limit);
         }
-        if(plans.size()<limit)alternatives(groups,budget,base,minimum,plans,limit);
+        // If every complete package is above target, the lowest totals are the closest matches.
+        if(plans.size()<limit)alternatives(groups,affordable?budget:null,base,minimum,plans,limit);
         return new Result(List.copyOf(plans),"Estimates from listed prices. Confirm availability, preferences, taxes, extras and deposits with providers. No bookings have been made.");
     }
 
@@ -106,9 +105,9 @@ final class PlanCombinations {
             .thenComparing(Candidate::positions,Arrays::compare);
 
     // Each path advances one offer at a time, in nondecreasing slot order. Every index
-    // vector has exactly one such path. Sorted prices make the queue cheapest-first,
-    // and an over-budget branch can never become affordable. No product enumeration.
-    private static void alternatives(List<List<Line>> groups,BigDecimal budget,List<Line> base,
+    // vector has exactly one such path. Sorted prices keep the queue cheapest-first
+    // and let us prune branches whenever we have an affordable plan.
+    private static void alternatives(List<List<Line>> groups,BigDecimal ceiling,List<Line> base,
                                      BigDecimal minimum,List<Option> plans,int limit){
         PriorityQueue<Candidate> queue=new PriorityQueue<>(RANK);
         Set<List<Line>> seen=new HashSet<>();
@@ -126,7 +125,7 @@ final class PlanCombinations {
                 int position=next.positions()[i]+1;
                 if(position>=group.size())continue;
                 BigDecimal total=next.total().subtract(items.get(i).amount()).add(group.get(position).amount());
-                if(total.compareTo(budget)>0)continue;
+                if(ceiling!=null && total.compareTo(ceiling)>0)continue;
                 int[] indices=next.positions().clone();
                 indices[i]=position;
                 queue.add(new Candidate(total,indices,i));

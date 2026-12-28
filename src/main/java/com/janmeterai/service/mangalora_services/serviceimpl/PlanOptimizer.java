@@ -115,6 +115,11 @@ public class PlanOptimizer {
     record Market(List<String> requirements,List<List<Line>> groups,List<Source> sources,Result problem){
         static Market empty(Result problem){return new Market(List.of(),List.of(),List.of(),problem);}
         Result fallback(Request request){return problem!=null?problem:PlanCombinations.rank(groups,request);}
+        boolean hasAffordablePlan(Request request){
+            // Each group is already sorted by the full price for the requested quantity.
+            return problem==null && groups.stream().map(group->group.get(0).amount())
+                    .reduce(BigDecimal.ZERO,BigDecimal::add).compareTo(request.budget())<=0;
+        }
     }
 
     private final ExploreService explore;

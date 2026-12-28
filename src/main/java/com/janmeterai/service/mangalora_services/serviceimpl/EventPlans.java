@@ -51,8 +51,7 @@ public class EventPlans {
         Request request=input.event();
         var active=forms.validateRequest(request);
         Market market=optimizer.market(request,ai.enabled());
-        if(market.problem()!=null || market.groups().stream().map(group->group.get(0).amount())
-                .reduce(java.math.BigDecimal.ZERO,java.math.BigDecimal::add).compareTo(request.budget())>0){
+        if(market.problem()!=null){
             if(input.cursor()!=null)throw new ResponseStatusException(CONFLICT);
             Result issue=market.fallback(request);
             return new Recommendations(List.of(),issue.message(),false,0,"",issue.issues(),false,null);
@@ -65,7 +64,10 @@ public class EventPlans {
         int size=request.planCount();
         Result fallback=PlanCombinations.rank(market.groups(),request,previous.size()+size+(paged?1:0));
         var remaining=fallback.options().stream().filter(o->!seen.contains(o.items())).toList();
-        var proposals=ai.compose(request,active,market,previous);
+        // The model only accepts affordable combinations. When none exist, return the
+        // closest complete catalogue estimates immediately, in increasing price order.
+        List<List<Line>> proposals=market.hasAffordablePlan(request)
+                ?ai.compose(request,active,market,previous):List.of();
         var plans=new LinkedHashMap<List<Line>,Option>();
         if(PlanCombinations.savingsFirst(request)){
             for(Option option:remaining){
@@ -140,7 +142,8 @@ public class EventPlans {
                     && line.variantId().equals(item.variantId())).findFirst().orElseThrow(()->conflict));
         }
         Option live=option(market,current);
-        if(!matches(live,proposed) || live.total().compareTo(request.budget())>0)throw conflict;
+        if(!matches(live,proposed))throw conflict;
+        if(live.total().compareTo(request.budget())>0 && market.hasAffordablePlan(request))throw conflict;
         if(live.title().equals(proposed.title()))return live;
         return market.fallback(request).options().stream().filter(o->o.items().equals(current)).findFirst().orElse(live);
     }

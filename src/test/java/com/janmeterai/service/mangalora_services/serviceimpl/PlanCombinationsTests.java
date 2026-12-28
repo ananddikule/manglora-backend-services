@@ -58,6 +58,22 @@ class PlanCombinationsTests {
         }
     }
 
+    @Test void closestCompleteEstimatesComeFirstWhenEvenTheCheapestCostsMoreThanOneLakh(){
+        var groups=List.of(
+                List.of(offer("HALL",1,10_000_000,5000),offer("HALL",2,10_100_000,100)),
+                List.of(offer("CATERERS",3,8_600_000,5000),offer("CATERERS",4,9_000_000,100)));
+        // Amounts passed to the fixtures are paise. Neither proximity nor priority can displace the closest prices.
+        for(String priority:List.of("Food","Saving money")){
+            var request=pinned(10_000_000,priority,3);
+            var result=PlanCombinations.rank(groups,request);
+            assertTrue(result.issues().isEmpty());
+            assertEquals(List.of(186000,187000,190000),result.options().stream().map(o->o.total().intValueExact()).toList());
+            assertEquals(86000,result.options().get(0).total().subtract(request.budget()).intValueExact());
+            for(var plan:result.options())
+                assertEquals(request.services(),plan.items().stream().map(Line::service).toList());
+        }
+    }
+
     @Test void everyAffordableCombinationIsFoundEvenWhenMultipleServicesMustChange(){
         var groups=List.of(
                 List.of(offer("HALL",1,111),offer("HALL",2,101),offer("HALL",3,141)),
@@ -70,7 +86,8 @@ class PlanCombinationsTests {
         all.sort(Comparator.comparing(Option::total));
         for(int budget=308;budget<=343;budget++){
             Request r=request(budget,groups);
-            var expected=all.stream().filter(o->o.total().compareTo(r.budget())<=0).limit(10).toList();
+            boolean shortfall=all.get(0).total().compareTo(r.budget())>0;
+            var expected=all.stream().filter(o->shortfall || o.total().compareTo(r.budget())<=0).limit(10).toList();
             var actual=PlanCombinations.rank(groups,r).options();
             assertEquals(expected.stream().map(Option::items).toList(),actual.stream().map(Option::items).toList());
             assertEquals(expected.stream().map(Option::total).toList(),actual.stream().map(Option::total).toList());

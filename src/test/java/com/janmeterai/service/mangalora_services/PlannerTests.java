@@ -134,7 +134,7 @@ class PlannerTests {
         assertEquals(100,plate.quantity().intValueExact());
         assertEquals("plates",plate.unit());
         assertEquals(6000,choice.total().intValueExact());
-        assertTrue(compare(snacks("caterers",List.of("Vegetarian"),List.of("Snacks"),5999)).options().isEmpty());
+        assertEquals(choice,compare(snacks("caterers",List.of("Vegetarian"),List.of("Snacks"),5999)).options().get(0));
         api.perform(post(PLANS).with(first).contentType("application/json")
                 .content(json.writeValueAsString(new EventPlans.Selection(request,choice,true))))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.inCart").value(true))
@@ -187,7 +187,7 @@ class PlannerTests {
         assertEquals("set",option.items().get(1).unit());
         assertEquals(0,new BigDecimal("2400").compareTo(option.items().get(1).amount()));
         assertEquals(0,new BigDecimal("4300").compareTo(option.total()));
-        assertTrue(compare(flowers("wedding","Add extra flower sets",4299)).options().isEmpty());
+        assertEquals(option,compare(flowers("wedding","Add extra flower sets",4299)).options().get(0));
         api.perform(post(PLANS).with(first).contentType("application/json")
                 .content(json.writeValueAsString(new EventPlans.Selection(extra,option,true))))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.option.items.length()").value(2))
@@ -547,7 +547,7 @@ class PlannerTests {
                 .andExpect(status().isOk());
     }
 
-    @Test void aTightBudgetReturnsOnlyCompleteAffordablePlansWithoutPadding()throws Exception{
+    @Test void exactBudgetStillFiltersAndOnePaisaBelowMinimumShowsClosestMatches()throws Exception{
         // The two Omerga College Festival offers cost ₹3,700 and ₹9,400 for two hours.
         var event=json.valueToTree(customAnchor("College Festival")).asObject();
         api.perform(post(ROOT+"/generate").with(first).contentType("application/json")
@@ -556,8 +556,10 @@ class PlannerTests {
                 .andExpect(jsonPath("$.options[0].items[0].itemId").value("College Festival"));
         api.perform(post(ROOT+"/generate").with(first).contentType("application/json")
                 .content(json.writeValueAsString(event.put("budget",new BigDecimal("3699.99")))))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.options").isEmpty())
-                .andExpect(jsonPath("$.issues[0].code").value("BUDGET"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.issues").doesNotExist())
+                .andExpect(jsonPath("$.options.length()").value(2))
+                .andExpect(jsonPath("$.options[0].total").value(3700))
+                .andExpect(jsonPath("$.options[1].total").value(9400));
     }
 
     @Test void omittedCountDefaultsToTenDistinctCompleteWeddingPlansForCustomers()throws Exception{
@@ -644,13 +646,50 @@ class PlannerTests {
                 .andExpect(status().isConflict());
     }
 
+    private ObjectNode weddingHost(int budget){
+        return paged(new Request("event_anchors","Wedding host","Omerga","MH",LocalDate.of(2038,6,20),
+                200,BigDecimal.valueOf(budget),List.of("EVENT_ANCHORS"),
+                Map.of("event_anchors.event",List.of("Wedding"),"event_anchors.hours",List.of("2")),""));
+    }
+
+    @Test void overBudgetMatchesPageInOrderAndKeepRealPricesThroughSaveAndCart()throws Exception{
+        var event=weddingHost(6499);
+        var one=page(event,5,true);
+        var next=event.deepCopy().put("cursor",one.get("nextCursor").asString());
+        var two=page(next,5,false);
+        int index=0;
+        for(var batch:List.of(one,two)){
+            assertFalse(batch.has("issues"));
+            for(var plan:batch.get("options")){
+                assertEquals(6500+600*index++,plan.get("total").decimalValue().intValueExact());
+                assertEquals("Wedding",plan.get("items").get(0).get("itemId").asString());
+            }
+        }
+        var option=two.get("options").get(0);
+        var fake=option.asObject().deepCopy().put("total",6499);
+        fake.get("items").get(0).asObject().put("amount",6499);
+        api.perform(post(PLANS).with(first).contentType("application/json")
+                        .content(json.writeValueAsString(Map.of("request",next,"option",fake,"inCart",true))))
+                .andExpect(status().isConflict());
+        var saved=api.perform(post(PLANS).with(first).contentType("application/json")
+                        .content(json.writeValueAsString(Map.of("request",next,"option",option,"inCart",false))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.saved").value(true))
+                .andExpect(jsonPath("$.request.budget").value(6499)).andExpect(jsonPath("$.option.total").value(9500))
+                .andReturn().getResponse().getContentAsByteArray();
+        String path=PLANS+"/"+json.readTree(saved).get("id").asString();
+        api.perform(put(path).with(first).contentType("application/json").content("{\"saved\":true,\"inCart\":true}"))
+                .andExpect(status().isOk());
+        api.perform(get("/api/cart").header("X-Cart-Events","true").with(first))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.events.length()").value(1))
+                .andExpect(jsonPath("$.events[0].request.budget").value(6499))
+                .andExpect(jsonPath("$.events[0].option.total").value(9500))
+                .andExpect(jsonPath("$.events[0].option.items[0].amount").value(9500));
+    }
+
     @Test void showMoreEndsOnFullAndPartialPagesWithoutAnExtraEmptyRequest()throws Exception{
         // The ten Omerga wedding hosts start at ₹6,500 and advance by ₹600 for a two-hour event.
-        var event=paged(new Request("event_anchors","Wedding host","Omerga","MH",LocalDate.of(2038,6,20),
-                200,new BigDecimal("6500"),List.of("EVENT_ANCHORS"),
-                Map.of("event_anchors.event",List.of("Wedding"),"event_anchors.hours",List.of("2")),""));
-        page(event.put("budget",6499),0,false);
-        page(event.put("budget",6500),1,false);
+        var event=weddingHost(6500);
+        page(event,1,false);
         page(event.put("budget",8900),5,false);
         for(int remaining:List.of(2,5)){
             int budget=8900+600*remaining;

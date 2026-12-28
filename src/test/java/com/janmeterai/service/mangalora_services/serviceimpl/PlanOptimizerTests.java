@@ -109,12 +109,15 @@ class PlanOptimizerTests {
             assertEquals(BigDecimal.valueOf(200),plate.quantity());
             assertEquals("Plate packages",plate.group());
         }
-        var shortfall=optimizer.generate(request(5000,requested,answers));
-        assertTrue(shortfall.options().isEmpty());
-        assertTrue(shortfall.message().contains(result.options().get(0).total().toPlainString()));
-        assertEquals("BUDGET",shortfall.issues().get(0).code());
-        assertEquals("budget",shortfall.issues().get(0).editKey());
         assertTrue(result.issues().isEmpty());
+        var shortfall=optimizer.generate(request(5000,requested,answers));
+        assertTrue(shortfall.issues().isEmpty());
+        assertEquals(10,shortfall.options().size());
+        assertEquals(result.options().get(0),shortfall.options().get(0));
+        var totals=shortfall.options().stream().map(Option::total).toList();
+        assertEquals(totals.stream().sorted().toList(),totals);
+        for(var option:shortfall.options())
+            assertEquals(requested,option.items().stream().map(Line::service).toList());
     }
 
     @Test void everyDemoCategoryUsesRealSelectableItems(){
@@ -229,7 +232,7 @@ class PlanOptimizerTests {
         assertEquals(new BigDecimal("7650.00"),first.items().get(1).amount());
         assertEquals(new BigDecimal("15400.00"),first.total());
         assertFalse(optimizer.generate(anchors(15400,events)).options().isEmpty());
-        assertTrue(optimizer.generate(anchors(15399,events)).options().isEmpty());
+        assertEquals(first,optimizer.generate(anchors(15399,events)).options().get(0));
         var missing=optimizer.generate(anchors(50000,List.of("Birthday Party","MissingFunction")));
         assertTrue(missing.options().isEmpty());
         assertTrue(missing.message().contains("MissingFunction"));
@@ -364,7 +367,9 @@ class PlanOptimizerTests {
         int minimum=150+2*450+150*10+3*500+5*50;
         assertEquals(minimum,result.options().get(0).total().intValueExact());
         assertFalse(optimizer.generate(request(minimum,services,answers)).options().isEmpty());
-        assertEquals("BUDGET",optimizer.generate(request(minimum-1,services,answers)).issues().get(0).code());
+        var shortfall=optimizer.generate(request(minimum-1,services,answers));
+        assertTrue(shortfall.issues().isEmpty());
+        assertEquals(result.options().get(0),shortfall.options().get(0));
     }
 
     @Test void missingPrintedProductIdentifiesTheChipAndNeverReturnsAPartialPlan(){
@@ -387,6 +392,7 @@ class PlanOptimizerTests {
         assertEquals(0,minimum.compareTo(first.quantity()));
         assertEquals(0,first.amount().compareTo(minimum.multiply(new BigDecimal(fields.get("service/Invitation Cards/price")))));
         assertFalse(optimizer.generate(request(first.amount().intValueExact(),input.services(),input.answers())).options().isEmpty());
-        assertTrue(optimizer.generate(request(first.amount().intValueExact()-1,input.services(),input.answers())).options().isEmpty());
+        var shortfall=optimizer.generate(request(first.amount().intValueExact()-1,input.services(),input.answers()));
+        assertEquals(List.of(first),shortfall.options().get(0).items());
     }
 }
