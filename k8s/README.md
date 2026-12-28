@@ -77,7 +77,9 @@ The script prompts privately for the database password and creates `manglora-sec
 
 **Local settings stay unchanged.** Normal local runs use the existing `application.properties`. The existing single `dev` profile is reserved for local test OTPs. The container loads `application-dev.properties` with the two profiles `dev,kubernetes`. This keeps the fixed OTP shortcut out of cluster registrations. Docker copies only the deployment properties. Avoid packaging a local Gradle JAR into an image because that JAR can include local credentials.
 
-The API runs Liquibase before readiness. The default context `schema` skips optional Omerga demo fixtures. For a dedicated demo database, change `MANGLORA_LIQUIBASE_CONTEXTS` in `k8s/dev/config.env` to `omerga-demo` and redeploy. Changing the context later does not delete seeded records. The planner uses its calculation fallback until you enable `PLANNER_AI_ENABLED` and set a reachable `OLLAMA_BASE_URL` and model in that file. Kustomize changes the ConfigMap name when configuration changes, triggering a rollout.
+The API runs Liquibase before readiness. The default context `schema` skips optional Omerga demo fixtures. For a dedicated demo database, change `MANGLORA_LIQUIBASE_CONTEXTS` in `k8s/dev/config.env` to `omerga-demo` and redeploy. Changing the context later does not delete seeded records. Kustomize changes the ConfigMap name when configuration changes, triggering a rollout.
+
+The dev planner uses `qwen3:4b` on the Ubuntu host at `http://192.168.0.105:11434`. Run `ollama pull qwen3:4b` on that host if the model is missing. The API pod must be able to reach `OLLAMA_BASE_URL`. If Ollama is unavailable, the planner can still calculate package combinations. To disable model calls, set `PLANNER_AI_ENABLED=false` in `k8s/dev/config.env` and redeploy.
 
 ## 3. Deploy the API
 
