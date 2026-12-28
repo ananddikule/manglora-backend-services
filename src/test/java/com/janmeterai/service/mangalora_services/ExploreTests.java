@@ -95,7 +95,11 @@ class ExploreTests {
                 int expectedPackages=switch (category) {
                     case "EVENT_ANCHORS","PRINTING_SERVICES","FIRECRACKER_SERVICES" -> 0;
                     case "DECORATORS" -> 7;
-                    case "CATERERS" -> card.id().toString().equals("aaf2d829-d71e-5076-8788-1401cbb201cd")?9:7;
+                    case "CATERERS" -> switch (card.name()) {
+                        case "Sahyadri Kitchen · Demo" -> 10;
+                        case "Annapurna Thali · Demo","Deccan Spice · Demo","Swaraj Rasoi · Demo" -> 9;
+                        default -> 8;
+                    };
                     default -> 5;
                 };
                 assertEquals(expectedPackages,card.packageCount(),category);

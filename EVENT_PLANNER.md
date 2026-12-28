@@ -78,6 +78,12 @@ Liquibase file 070 upgrades compatible service and event questions to multiple c
 
 Choosing indoor and outdoor together requires one package that includes both settings. Choosing several diets requires each selected meal to cover every requested diet. The planner prices one plate per guest for each meal. It does not assume a split between diets. Other choices such as tent areas, photo delivery and makeup styles guide recommendations and remain part of the saved request. Confirm those preferences with the provider.
 
+### Omerga snack menus
+
+Liquibase migration 071 adds snack plates for 50–1,000 guests to the original ten Omerga demo kitchens. Each has a vegetarian plate, two have Jain options and three offer a separate mixed menu. For a sample quote, choose Catering, Vegetarian and Snacks for 100 guests in Omerga. Samosa and tea cost ₹60 per plate, or ₹6,000 in total.
+
+Restart the updated API to apply this migration. It also runs in the `schema` context when the Omerga caterers were previously imported. It skips edited profiles and leaves new databases without demo providers unchanged until the optional `omerga-demo` import.
+
 ## Event location
 
 `POST /api/planner/generate` accepts an optional `eventPin` alongside `city` and `state`. The app supplies the city and state for the confirmed point. The server filters by those names and does no further geocoding. Older city-only requests and plans remain valid. A pin needs latitude from −90 to 90, longitude from −180 to 180 and a nonblank address of up to 1,000 characters.

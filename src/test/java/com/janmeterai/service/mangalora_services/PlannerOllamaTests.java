@@ -18,6 +18,22 @@ class PlannerOllamaTests {
     @Autowired Questionnaires forms;
     @Autowired EventPlans planner;
 
+    @Test void birthdayMenusCanIncludeSnacksAndDinner(){
+        var event=new PlanOptimizer.Request("birthday","Birthday","Omerga","MH",LocalDate.of(2038,6,20),
+                100,BigDecimal.valueOf(50000),List.of("CATERERS"),
+                Map.of("caterers.food",List.of("Vegetarian"),"caterers.meals",List.of("Snacks","Dinner")),
+                "Serve snacks before dinner",null,null,5);
+        var result=planner.generate(event);
+        assertTrue(result.aiUsed(),result.message());
+        assertEquals(5,result.options().size());
+        for(var option:result.options()){
+            assertEquals(2,option.items().size());
+            assertTrue(option.items().get(0).label().startsWith("Snacks · "));
+            assertTrue(option.items().get(1).label().startsWith("Dinner · "));
+            assertTrue(option.total().compareTo(event.budget())<=0);
+        }
+    }
+
     @Test void modelInterpretsThenBuildsPricedCombinationsFromTheCityCatalogue(){
         var text="Wedding for 200 guests, budget 2 lakh rupees. I need an indoor hall, vegetarian lunch and a photographer.";
         var hints=ai.interpret(new PlannerAi.Brief("wedding",text),forms.list(true));

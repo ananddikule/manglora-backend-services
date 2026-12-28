@@ -1,0 +1,14 @@
+databaseChangeLog:
+  - changeSet:
+      id: 076-omerga-snack-plates
+      author: manglora
+      # A seeded database can switch back to the schema context. On an empty
+      # installation, leave this pending until the optional caterers are imported.
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: SELECT COUNT(*) FROM databasechangelog WHERE id='020-omerga-caterers' AND author='manglora'
+      changes:
+        - customChange:
+            class: com.janmeterai.service.mangalora_services.migration.OmergaSnackPlates

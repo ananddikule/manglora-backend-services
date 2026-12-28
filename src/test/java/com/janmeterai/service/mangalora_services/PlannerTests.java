@@ -115,6 +115,50 @@ class PlannerTests {
         return json.readValue(generated.getResponse().getContentAsByteArray(),EventPlans.Recommendations.class);
     }
 
+    private Request snacks(String occasion,List<String> diets,List<String> meals,int budget){
+        return new Request(occasion,"Family gathering","Omerga","MH",LocalDate.of(2038,6,20),100,
+                BigDecimal.valueOf(budget),List.of("CATERERS"),
+                Map.of("caterers.food",diets,"caterers.meals",meals),"");
+    }
+
+    @Test void snackPlatesArePricedPerGuestAndKeepTheirDishesThroughCart()throws Exception{
+        var request=snacks("caterers",List.of("Vegetarian"),List.of("Snacks"),6000);
+        var result=compare(request);
+        assertFalse(result.options().isEmpty(),result.message());
+        var choice=result.options().get(0);
+        assertEquals(1,choice.items().size());
+        var plate=choice.items().get(0);
+        assertEquals("Plate packages",plate.group());
+        assertTrue(plate.label().startsWith("Snacks · "));
+        assertEquals("Samosa · Tea",plate.details().get("Dishes"));
+        assertEquals(100,plate.quantity().intValueExact());
+        assertEquals("plates",plate.unit());
+        assertEquals(6000,choice.total().intValueExact());
+        assertTrue(compare(snacks("caterers",List.of("Vegetarian"),List.of("Snacks"),5999)).options().isEmpty());
+        api.perform(post(PLANS).with(first).contentType("application/json")
+                .content(json.writeValueAsString(new EventPlans.Selection(request,choice,true))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.inCart").value(true))
+                .andExpect(jsonPath("$.option.items[0].details.Dishes").value("Samosa · Tea"));
+    }
+
+    @Test void snacksCanAccompanyOtherMealsAndRespectDietSelections()throws Exception{
+        var party=compare(snacks("birthday",List.of("Vegetarian"),List.of("Lunch","Snacks","Dinner"),100000));
+        assertFalse(party.options().isEmpty(),party.message());
+        for(var option:party.options()){
+            assertEquals(List.of("Lunch","Snacks","Dinner"),option.items().stream()
+                    .map(line->line.label().split(" · ")[0]).toList());
+        }
+        for(var diets:List.of(List.of("Jain"),List.of("Non-vegetarian"),List.of("Vegetarian","Non-vegetarian"))){
+            var menus=compare(snacks("caterers",diets,List.of("Snacks"),25000));
+            assertFalse(menus.options().isEmpty(),menus.message());
+            for(var option:menus.options()){
+                var plate=option.items().get(0);
+                assertTrue(plate.details().get("Dishes").contains(diets.contains("Jain")?"Jain":"Chicken Tikka"));
+                assertEquals(100,plate.quantity().intValueExact());
+            }
+        }
+    }
+
     private Request flowers(String occasion,String preference,int budget){
         return new Request(occasion,"Flowers","Omerga","MH",LocalDate.of(2038,6,20),200,BigDecimal.valueOf(budget),
                 List.of("FLORISTS"),preference.isEmpty()?Map.of():Map.of("florists.extras",List.of(preference)),"");

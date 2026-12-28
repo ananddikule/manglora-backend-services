@@ -41,6 +41,8 @@ class KubernetesProfileTests {
         assertEquals("localhost:19092", env.getRequiredProperty("spring.kafka.bootstrap-servers"));
         assertEquals("schema", env.getRequiredProperty("spring.liquibase.contexts"));
         assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM hall_profiles", Integer.class));
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM caterer_profiles", Integer.class));
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM databasechangelog WHERE id='076-omerga-snack-plates'", Integer.class));
         assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM app_users WHERE username='demo.client'", Integer.class));
     }
 

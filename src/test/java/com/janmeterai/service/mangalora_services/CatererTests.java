@@ -23,7 +23,7 @@ class CatererTests {
     @Autowired ObjectMapper json;
     @Autowired WebApplicationContext context;
 
-    @Test void seedRetainsOriginalPlatesAndAddsPartyOptionsToOneDemoKitchen() {
+    @Test void demoKitchensKeepTheirOriginalMealsAndAddLinkedSnackPlates() {
         var studios = service.list().stream().filter(CatererProfile::demo).toList();
         assertEquals(10, studios.size());
         for (var row : studios) {
@@ -31,13 +31,26 @@ class CatererTests {
             assertEquals("Omerga", data.fields().get("City / village"));
             assertTrue(data.fields().get("Google Maps location").startsWith("https://www.google.com/maps/"));
             var packages = data.albums().get("Plate packages");
-            assertEquals(List.of("p0","p1","p2","p3","p4"),packages.subList(0,5));
+            var expected = new ArrayList<>(List.of("p0","p1","p2","p3","p4"));
             if(row.id().equals(UUID.fromString("aaf2d829-d71e-5076-8788-1401cbb201cd")))
-                assertEquals(List.of("partyLunch","partyDinner"),packages.subList(5,packages.size()));
-            else assertEquals(5,packages.size());
+                expected.addAll(List.of("partyLunch","partyDinner"));
+            expected.add("snackPlate");
+            if(data.albums().get("Diet").contains("Both")) expected.add("snackMixed");
+            assertEquals(expected,packages);
             assertEquals(2,data.albums().get("Event packages").size());
-            for(String pack:packages)assertFalse(data.albums().get(pack+"/Items").isEmpty());
+            for(String pack:packages){
+                var items=data.albums().get(pack+"/Items");
+                assertFalse(items.isEmpty());
+                if(!pack.startsWith("snack"))continue;
+                assertEquals("Snacks",data.fields().get(pack+"/Meal"));
+                assertEquals("Per plate",data.fields().get(pack+"/Unit"));
+                assertTrue(Integer.parseInt(data.fields().get(pack+"/Price"))>0);
+                assertTrue(data.albums().get("Food menu").containsAll(items));
+                for(String item:items)assertTrue(Integer.parseInt(data.fields().get(item+"/Price"))>0);
+            }
         }
+        assertEquals(10,db.queryForObject("SELECT COUNT(*) FROM caterer_option_links WHERE option_group='Meal' AND option_key='snacks'",Integer.class));
+        assertEquals(13,db.queryForObject("SELECT COUNT(*) FROM caterer_option_links WHERE option_group='Dish/Snacks'",Integer.class));
     }
 
     @Test void rejectsMissingServiceReferences() {
