@@ -1,0 +1,98 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: manglora-service
+  labels:
+    app.kubernetes.io/name: manglora-service
+    environment: dev
+spec:
+  replicas: 1
+  minReadySeconds: 10
+  progressDeadlineSeconds: 900
+  revisionHistoryLimit: 4
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: manglora-service
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: manglora-service
+        environment: dev
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      imagePullSecrets:
+        - name: dockerhub-registry
+      containers:
+        - name: manglora-service
+          image: manglora-service:bootstrap
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: manglora-config
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: dev,kubernetes
+            - name: MANGLORA_DB_URL
+              valueFrom:
+                secretKeyRef: {name: manglora-secrets, key: MANGLORA_DB_URL}
+            - name: MANGLORA_DB_USER
+              valueFrom:
+                secretKeyRef: {name: manglora-secrets, key: MANGLORA_DB_USER}
+            - name: MANGLORA_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: manglora-secrets, key: MANGLORA_DB_PASSWORD}
+            - name: MANGLORA_JWT_SECRET
+              valueFrom:
+                secretKeyRef: {name: manglora-secrets, key: MANGLORA_JWT_SECRET}
+            - name: MANGLORA_OTP_KEY
+              valueFrom:
+                secretKeyRef: {name: manglora-secrets, key: MANGLORA_OTP_KEY}
+          startupProbe:
+            httpGet: {path: /manglora-service/health/check, port: http}
+            timeoutSeconds: 6
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /manglora-service/health/check, port: http}
+            timeoutSeconds: 6
+            periodSeconds: 10
+          # A PostgreSQL interruption should drain the pod without a restart loop.
+          livenessProbe:
+            tcpSocket: {port: http}
+            timeoutSeconds: 3
+            periodSeconds: 20
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/bin/sh", "-c", "sleep 5"]
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

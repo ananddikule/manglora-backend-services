@@ -1,0 +1,23 @@
+# Send only the inputs for the container JAR. Local credentials never enter a layer.
+**
+!gradlew
+!settings.gradle
+!build.gradle
+!gradle/
+!gradle/wrapper/
+!gradle/wrapper/gradle-wrapper.jar
+!gradle/wrapper/gradle-wrapper.properties
+!shared-entities/
+!shared-entities/build.gradle
+!shared-entities/src/
+!shared-entities/src/main/
+!shared-entities/src/main/**
+!src/
+!src/main/
+!src/main/java/
+!src/main/java/**
+!src/main/resources/
+!src/main/resources/application-dev.properties
+!src/main/resources/db/
+!src/main/resources/db/**
+src/main/resources/application.properties
