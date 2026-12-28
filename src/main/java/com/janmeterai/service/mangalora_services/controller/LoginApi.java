@@ -5,6 +5,7 @@ import com.janmeterai.service.mangalora_services.model.Changes;
 import com.janmeterai.service.mangalora_services.model.Credentials;
 import com.janmeterai.service.mangalora_services.model.Details;
 import com.janmeterai.service.mangalora_services.model.Device;
+import com.janmeterai.service.mangalora_services.model.DeviceHistory;
 import com.janmeterai.service.mangalora_services.model.Login;
 import com.janmeterai.service.mangalora_services.model.LoginHistoryEntry;
 import com.janmeterai.service.mangalora_services.model.Refresh;
@@ -56,16 +57,20 @@ public class LoginApi {
         return service.refresh(input);
     }
 
-    @GetMapping("/auth/history")
-    List<LoginHistoryEntry> history(@AuthenticationPrincipal UserEntity user,@RequestAttribute UUID sessionId,
-                                     @RequestParam(defaultValue="0") int page) {
-        return service.history(user, sessionId, page);
+    // Only the super-admin route supplies a path variable. Self-service requests always use the principal.
+    @GetMapping(value={"/auth/history","/users/{id}/history"}, params="grouped=true")
+    List<DeviceHistory> historyDevices(@AuthenticationPrincipal UserEntity user, @RequestAttribute UUID sessionId,
+                                        @PathVariable(required=false) UUID id, @RequestParam(defaultValue="0") int page,
+                                        @RequestParam(required=false) UUID device) {
+        if(device!=null)throw new ResponseStatusException(BAD_REQUEST);
+        return service.historyDevices(id==null?user.getId():id,sessionId,page);
     }
 
-    @GetMapping("/users/{id}/history")
-    List<LoginHistoryEntry> inspect(@PathVariable UUID id,@RequestAttribute UUID sessionId,
-                                     @RequestParam(defaultValue="0") int page) {
-        return service.inspect(id, sessionId, page);
+    @GetMapping({"/auth/history","/users/{id}/history"})
+    List<LoginHistoryEntry> history(@AuthenticationPrincipal UserEntity user, @RequestAttribute UUID sessionId,
+                                     @PathVariable(required=false) UUID id, @RequestParam(defaultValue="0") int page,
+                                     @RequestParam(required=false) UUID device) {
+        return service.history(id==null?user.getId():id,sessionId,page,device);
     }
 
     @PostMapping("/auth/history/{id}/report") @ResponseStatus(NO_CONTENT)
@@ -79,8 +84,8 @@ public class LoginApi {
     }
 
     @DeleteMapping("/auth/sessions/{id}") @ResponseStatus(NO_CONTENT)
-    void revoke(@AuthenticationPrincipal UserEntity user,@PathVariable UUID id) {
-        service.revoke(user, id);
+    void revoke(@AuthenticationPrincipal UserEntity user,@RequestAttribute UUID sessionId,@PathVariable UUID id) {
+        service.revoke(user, sessionId, id);
     }
 
     @PostMapping("/auth/logout") @ResponseStatus(NO_CONTENT)

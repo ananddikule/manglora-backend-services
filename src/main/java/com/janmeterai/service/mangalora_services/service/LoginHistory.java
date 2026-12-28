@@ -1,5 +1,6 @@
 package com.janmeterai.service.mangalora_services.service;
 
+import com.janmeterai.service.mangalora_services.model.DeviceHistory;
 import com.janmeterai.service.mangalora_services.model.LoginHistoryEntry;
 import com.janmeterai.service.shared.UserEntity;
 import java.time.Instant;
@@ -13,5 +14,6 @@ public interface LoginHistory {
     void endAll(UUID user, String reason);
     boolean report(UUID user, UUID id);
     UUID laterLogin(UUID user, UUID current);
-    List<LoginHistoryEntry> page(UUID user, UUID current, int page);
+    List<DeviceHistory> devices(UUID user, UUID current, int page);
+    List<LoginHistoryEntry> page(UUID user, UUID current, int page, UUID anchor);
 }

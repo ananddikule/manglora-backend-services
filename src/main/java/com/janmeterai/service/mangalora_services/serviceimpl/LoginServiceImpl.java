@@ -6,6 +6,7 @@ import com.janmeterai.service.mangalora_services.model.Changes;
 import com.janmeterai.service.mangalora_services.model.Credentials;
 import com.janmeterai.service.mangalora_services.model.Details;
 import com.janmeterai.service.mangalora_services.model.Device;
+import com.janmeterai.service.mangalora_services.model.DeviceHistory;
 import com.janmeterai.service.mangalora_services.model.Login;
 import com.janmeterai.service.mangalora_services.model.LoginHistoryEntry;
 import com.janmeterai.service.mangalora_services.model.Refresh;
@@ -97,15 +98,15 @@ public class LoginServiceImpl implements LoginService {
     }
 
     @Override
-    public List<LoginHistoryEntry> history(UserEntity user, UUID sessionId, int page) {
+    public List<DeviceHistory> historyDevices(UUID user, UUID sessionId, int page) {
         check(page>=0);
-        return history.page(user.getId(),sessionId,page);
+        return history.devices(user,sessionId,page);
     }
 
     @Override
-    public List<LoginHistoryEntry> inspect(UUID id, UUID sessionId, int page) {
+    public List<LoginHistoryEntry> history(UUID user, UUID sessionId, int page, UUID anchor) {
         check(page>=0);
-        return history.page(id,sessionId,page);
+        return history.page(user,sessionId,page,anchor);
     }
 
     @Override
@@ -121,13 +122,13 @@ public class LoginServiceImpl implements LoginService {
     }
 
     @Override
-    public void revoke(UserEntity user, UUID id) {
-        sessions.revoke(user.getId(),id,"REMOTE_LOGOUT");
+    public void revoke(UserEntity user, UUID sessionId, UUID id) {
+        sessions.logoutDevice(user,sessionId,id);
     }
 
     @Override
     public void logout(UserEntity user, UUID sessionId) {
-        sessions.revoke(user.getId(),sessionId,"LOGOUT");
+        sessions.logoutDevice(user,sessionId,null);
     }
 
     @Override

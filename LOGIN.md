@@ -22,7 +22,13 @@ The access JWT lasts up to 15 minutes. Send Authorization with Bearer followed b
 
 Android persists only the encrypted refresh token, using AES-GCM with an Android Keystore key. Foreground validation renews shortly before expiry. After process restart, Android exchanges the saved credential and reloads the account. Requests share a renewal lock and retry a rejected access JWT once.
 
-GET /api/auth/sessions lists the current user's devices. DELETE /api/auth/sessions/{id} ends a single session. POST /api/auth/logout revokes the calling session. Offline sign-out clears local credentials but cannot guarantee remote revocation. Remove that device from another signed-in device if necessary. Changing account credentials invalidates previous sessions and issues a new pair. Deactivation invalidates every session. Deploy the main service before installing the new client. Users with older access-only credentials must sign in again.
+### Signed-in devices
+
+- `GET /api/auth/sessions` lists one entry per active installation for the caller, with the current device first. Each entry includes `sessionCount` and the latest activity across the group. The ID, sign-in and expiry belong to the calling session on this device and to the most recent sign-in on other devices.
+- `DELETE /api/auth/sessions/{id}` uses a live session ID from that list to end the caller’s active sessions on that installation. An expired, revoked or foreign ID has no effect.
+- `POST /api/auth/logout` ends the calling session and earlier sessions on the same installation. A delayed logout request leaves a subsequent login intact. Offline sign-out clears local credentials but cannot guarantee remote revocation. Remove that device from another signed-in device if necessary.
+
+The server groups sessions by account and the installation UUID recorded at sign-in. It never groups by model name or IP. A reinstall can create a separate entry. Records without an installation ID remain separate. Changing account credentials invalidates previous sessions and issues a new pair. Deactivation invalidates every session. Deploy the main service before installing the new client.
 
 An `APP_USER` can change their own contact details and password with `POST /api/client/account`. Send the bearer token and a JSON body containing `currentPassword` plus one or more of `email`, `mobile` and `newPassword`. An omitted or empty new password leaves the password unchanged. A replacement must differ from the current password and contain at least 8 characters and at most 72 UTF-8 bytes. Local ten-digit numbers receive the same +91 prefix as at signup. Client full names and usernames are fixed at creation. Success returns the updated user and a fresh token pair, revoking all previous sessions. Invalid or unchanged input returns 400, an incorrect current password returns 403 and duplicate contact details return 409.
 
@@ -40,6 +46,8 @@ All roles can review their own history from Signed-in devices. Super Admin can i
 
 - GET /api/auth/history?page=0 returns the caller's history, newest first, 25 rows per page.
 - GET /api/users/{id}/history?page=0 is restricted to Super Admin.
+- Both history routes accept `?grouped=true&page=0` for up to 25 device summaries with activity, active session, failed attempt, report and token reuse counts. The summary ID is its latest event ID.
+- Use `?device={summaryId}&page=0` on the same route for that installation’s individual events, 25 per page. Keep the same summary ID when fetching older pages so subsequent sign-ins do not shift the results. The original ungrouped history remains available.
 - POST /api/auth/history/{id}/report flags another entry belonging to the caller and revokes its session if active.
 
 Session duration includes idle time. Last activity includes background API validation, recorded at most once every 30 seconds. An offline local logout cannot immediately update the server. The server records the connection IP, which may be a proxy address. The installation UUID is randomly generated and excluded from Android backup. Failed attempts are recorded only for known accounts. History remains until account deletion or explicit database cleanup. Choose a retention policy before production.

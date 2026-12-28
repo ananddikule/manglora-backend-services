@@ -105,13 +105,50 @@ public class DeviceSessionsImpl implements DeviceSessions {
 
     @Override
     public List<Device> list(UserEntity user, UUID current) {
+        // Keep legacy sessions without an installation separate, even when an installation UUID
+        // happens to match a legacy session ID. Prefer the caller's own session as representative.
         return db.query("""
-                select id,device_name,created_at,last_used_at,expires_at from device_sessions
-                where user_id=? and auth_version=? and expires_at>current_timestamp order by last_used_at desc
+                select id,device_name,created_at,last_used,expires_at,session_count
+                from (
+                    select s.id,s.device_name,s.created_at,s.expires_at,
+                           max(greatest(s.last_used_at,h.last_seen_at)) over device as last_used,
+                           count(*) over device as session_count,
+                           row_number() over (device order by case when s.id=? then 0 else 1 end,
+                                              s.created_at desc,s.id desc) as priority
+                    from device_sessions s
+                    left join login_history h on h.user_id=s.user_id and h.id=s.id
+                    where s.user_id=? and s.auth_version=? and s.expires_at>current_timestamp
+                    window device as (partition by h.installation,case when h.installation is null then s.id end)
+                ) ranked where priority=1
+                order by case when id=? then 0 else 1 end,last_used desc,id desc
                 """,(r,n)->new Device(r.getObject(1,UUID.class),r.getString(2),r.getTimestamp(3).toInstant(),
-                        r.getTimestamp(4).toInstant(),r.getTimestamp(5).toInstant(),current.equals(r.getObject(1,UUID.class))),
-                user.getId(),user.getAuthVersion());
+                        r.getTimestamp(4).toInstant(),r.getTimestamp(5).toInstant(),current.equals(r.getObject(1,UUID.class)),
+                        r.getInt("session_count")),current,user.getId(),user.getAuthVersion(),current);
     }
+
+    @Transactional
+    @Override
+    public void logoutDevice(UserEntity user, UUID current, UUID selected) {
+        // A device-list action selects a whole installation, including this device.
+        // A delayed background logout must not invalidate a later sign-in.
+        UUID id=selected==null?current:selected;
+        var ids=db.queryForList("""
+                select s.id from device_sessions s
+                where s.user_id=? and s.auth_version=? and s.expires_at>current_timestamp
+                  and (s.id=? or exists (
+                      select 1 from device_sessions target
+                      join login_history a on a.user_id=target.user_id and a.id=target.id
+                      join login_history h on h.user_id=a.user_id and h.installation=a.installation
+                      where target.id=? and target.user_id=s.user_id and target.auth_version=s.auth_version
+                        and target.expires_at>current_timestamp and h.id=s.id
+                        and (? or s.created_at<=target.created_at)
+                  ))
+                order by s.id for update
+                """,UUID.class,user.getId(),user.getAuthVersion(),id,id,selected!=null);
+        String reason=ids.contains(current)?"LOGOUT":"REMOTE_LOGOUT";
+        for(UUID session:ids)revoke(user.getId(),session,reason);
+    }
+
     @Transactional
     @Override
     public void revoke(UUID user, UUID id, String reason) {

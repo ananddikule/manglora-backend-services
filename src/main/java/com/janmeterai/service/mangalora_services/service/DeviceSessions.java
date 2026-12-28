@@ -11,6 +11,7 @@ public interface DeviceSessions {
     Grant rotate(String token);
     boolean live(UUID id, UserEntity user);
     List<Device> list(UserEntity user, UUID current);
+    void logoutDevice(UserEntity user, UUID current, UUID selected);
     void revoke(UUID user, UUID id, String reason);
     void revokeAll(UUID user, String reason);
 }

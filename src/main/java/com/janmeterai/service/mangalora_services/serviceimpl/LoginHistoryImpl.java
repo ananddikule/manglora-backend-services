@@ -1,9 +1,12 @@
 package com.janmeterai.service.mangalora_services.serviceimpl;
 
+import com.janmeterai.service.mangalora_services.model.DeviceHistory;
 import com.janmeterai.service.mangalora_services.model.LoginHistoryEntry;
 import com.janmeterai.service.mangalora_services.service.LoginHistory;
 import com.janmeterai.service.shared.UserEntity;
 import jakarta.servlet.http.HttpServletRequest;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.*;
 import java.util.*;
@@ -79,27 +82,64 @@ public class LoginHistoryImpl implements LoginHistory {
                 """,(r,n)->r.getObject(1,UUID.class),current,user).stream().findFirst().orElse(null);
     }
 
+    private static String status(ResultSet row, Instant now) throws SQLException {
+        Timestamp expiry=row.getTimestamp("expires_at");
+        if(expiry==null)return row.getString("event_type");
+        String reason=row.getString("end_reason");
+        if(reason!=null)return reason;
+        return expiry.toInstant().isAfter(now)?"ACTIVE":"EXPIRED";
+    }
+
     @Override
-    public List<LoginHistoryEntry> page(UUID user, UUID current, int page) {
+    public List<DeviceHistory> devices(UUID user, UUID current, int page) {
         Instant now=Instant.now();
+        // Partition before paging. A missing installation stays a singleton, even if a
+        // different installation UUID happens to match that legacy event's ID.
         return db.query("""
-                select id,event_type,device_name,new_device,ip_address,signed_in_at,last_seen_at,
-                       expires_at,ended_at,end_reason,reported_at
-                from login_history where user_id=? order by signed_in_at desc,id desc limit 25 offset ?
-                """,(r,n)->{
+                select * from (
+                    select id,device_name,signed_in_at,event_type,expires_at,end_reason,
+                           row_number() over (device_group order by signed_in_at desc,id desc) as position_in_group,
+                           count(*) over device_group as activity_count,
+                           count(*) filter (where id=?) over device_group as current_count,
+                           count(*) filter (where ended_at is null and expires_at>?) over device_group as active_count,
+                           count(*) filter (where event_type in ('FAILED','DISABLED')) over device_group as failed_count,
+                           count(reported_at) over device_group as reported_count,
+                           count(*) filter (where end_reason='TOKEN_REUSE') over device_group as token_reuse_count
+                    from login_history where user_id=?
+                    window device_group as (partition by installation,case when installation is null then id end)
+                ) grouped where position_in_group=1 order by signed_in_at desc,id desc limit 25 offset ?
+                """,(r,n)->new DeviceHistory(r.getObject("id",UUID.class),r.getString("device_name"),
+                        r.getLong("current_count")>0,r.getTimestamp("signed_in_at").toInstant(),status(r,now),
+                        r.getLong("activity_count"),r.getLong("active_count"),r.getLong("failed_count"),
+                        r.getLong("reported_count"),r.getLong("token_reuse_count")),current,Timestamp.from(now),user,25L*page);
+    }
+
+    @Override
+    public List<LoginHistoryEntry> page(UUID user, UUID current, int page, UUID anchor) {
+        Instant now=Instant.now();
+        // The first event returned by the summary is the upper bound for every detail page.
+        String scope=anchor==null?"":"""
+                join login_history a on a.user_id=h.user_id and a.id=?
+                    and (h.installation=a.installation or h.id=a.id)
+                    and (h.signed_in_at,h.id)<=(a.signed_in_at,a.id)
+                """;
+        Object[] args=anchor==null?new Object[]{user,25L*page}:new Object[]{anchor,user,25L*page};
+        return db.query("""
+                select h.id,h.event_type,h.device_name,h.new_device,h.ip_address,h.signed_in_at,h.last_seen_at,
+                       h.expires_at,h.ended_at,h.end_reason,h.reported_at
+                from login_history h %s
+                where h.user_id=? order by h.signed_in_at desc,h.id desc limit 25 offset ?
+                """.formatted(scope),(r,n)->{
             UUID id=r.getObject("id",UUID.class);
             Instant start=r.getTimestamp("signed_in_at").toInstant();
-            Timestamp seen=r.getTimestamp("last_seen_at"),expiry=r.getTimestamp("expires_at"),end=r.getTimestamp("ended_at");
+            Timestamp seen=r.getTimestamp("last_seen_at"),end=r.getTimestamp("ended_at");
             String event=r.getString("event_type");
             Instant ended=end==null?null:end.toInstant();
-            String status=expiry==null?event:r.getString("end_reason");
-            if(status==null){
-                if(expiry.toInstant().isAfter(now))status="ACTIVE";
-                else {status="EXPIRED";ended=expiry.toInstant();}
-            }
-            long seconds=expiry==null?0:Math.max(0,Duration.between(start,ended==null?now:ended).getSeconds());
+            String status=status(r,now);
+            if("EXPIRED".equals(status))ended=r.getTimestamp("expires_at").toInstant();
+            long seconds=r.getTimestamp("expires_at")==null?0:Math.max(0,Duration.between(start,ended==null?now:ended).getSeconds());
             return new LoginHistoryEntry(id,event,r.getString("device_name"),r.getBoolean("new_device"),r.getString("ip_address"),
                     start,seen==null?null:seen.toInstant(),ended,status,seconds,id.equals(current),r.getTimestamp("reported_at")!=null);
-        },user,25L*page);
+        },args);
     }
 }
