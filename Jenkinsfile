@@ -51,14 +51,15 @@ pipeline {
                         if (!existing) {
                             withCredentials([
                                 string(credentialsId: 'manglora-db-username', variable: 'MANGLORA_DB_USER'),
-                                string(credentialsId: 'manglora-db-password', variable: 'MANGLORA_DB_PASSWORD'),
-                                string(credentialsId: 'manglora-jwt-secret', variable: 'MANGLORA_JWT_SECRET')
+                                string(credentialsId: 'manglora-db-password', variable: 'MANGLORA_DB_PASSWORD')
                             ]) {
                                 sh '''
                                     set +x
                                     set -eu
+                                    : "${MANGLORA_DB_USER:?Empty manglora-db-username}"
                                     : "${MANGLORA_DB_PASSWORD:?Empty manglora-db-password}"
-                                    : "${MANGLORA_JWT_SECRET:?Empty manglora-jwt-secret}"
+                                    # Generate dedicated keys once, independent of any agent settings.
+                                    unset MANGLORA_JWT_SECRET MANGLORA_OTP_KEY
                                     export MANGLORA_DB_URL='jdbc:postgresql://192.168.0.105:5432/mangalora'
                                     bash k8s/setup-dev.sh
                                 '''

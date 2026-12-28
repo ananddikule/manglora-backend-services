@@ -16,7 +16,17 @@ Run these commands from the API checkout, the directory containing `gradlew` and
 
 ## 1. Check the target
 
-Jenkins targets the `janmeter` context in the `janmeter-kubeconfig` file credential and the `default` namespace. For manual deployment, choose the same dev cluster explicitly. Replace the example context with the name shown by kubectl.
+Jenkins targets the `janmeter` context in the `janmeter-kubeconfig` file credential and the `default` namespace. Context names belong to each kubeconfig. Your Ubuntu shell can use a different name for the same cluster.
+
+For read-only checks on the Ubuntu K3s server, use its own configuration. These commands leave the shell's current context unchanged.
+
+```bash
+sudo k3s kubectl --kubeconfig=/etc/rancher/k3s/k3s.yaml config current-context
+sudo k3s kubectl --kubeconfig=/etc/rancher/k3s/k3s.yaml -n default get service kafka
+sudo k3s kubectl --kubeconfig=/etc/rancher/k3s/k3s.yaml -n default get secret dockerhub-registry -o name
+```
+
+For manual deployment only, choose the same dev cluster explicitly in your own kubeconfig. Replace the example context with the name shown by kubectl.
 
 ```bash
 kubectl config get-contexts
@@ -48,9 +58,8 @@ Use these **Secret text** credentials for the first build.
 | --- | --- |
 | `manglora-db-username` | Manglora PostgreSQL role |
 | `manglora-db-password` | Password for that role |
-| `manglora-jwt-secret` | Manglora signing key, at least 32 random bytes encoded in Base64 |
 
-Jenkins checks for `manglora-secrets` before the deployment check. If absent, it binds the three credentials, runs `k8s/setup-dev.sh` and generates the independent OTP key. This first build needs permission to create Secrets in `default`. If the deployer has read-only access to Secrets, have a cluster operator run the manual setup below once. A failed lookup stops the build.
+Jenkins checks for `manglora-secrets` before the deployment check. If absent, it binds the two database credentials and runs `k8s/setup-dev.sh`. The script generates separate random JWT and OTP keys and stores them in the Kubernetes Secret. This first build needs permission to create Secrets in `default`. If the deployer has read-only access to Secrets, have a cluster operator run the manual setup below once. A failed lookup stops the build.
 
 Later builds leave the existing Secret untouched, even if Jenkins credentials change. For rotation, update the relevant keys in Kubernetes deliberately and restart affected workloads. Preserve the OTP key across deployments.
 

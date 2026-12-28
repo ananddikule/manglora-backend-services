@@ -1,5 +1,4 @@
 """Exercise real Kustomize rendering and simulated rollouts without a registry or cluster."""
-import base64
 import os
 from pathlib import Path
 import re
@@ -14,7 +13,7 @@ IMAGE = "docker.io/ananddikule/manglora-service:42-abcdef01"
 
 # Only 'kubectl kustomize' runs the actual CLI. All other invocations are recorded locally.
 STUB = r'''#!/usr/bin/env python3
-import json, os, sys, time
+import base64, json, os, sys, time
 from pathlib import Path
 cli, args = Path(sys.argv[0]).name, sys.argv[1:]
 if cli == "kubectl" and args[:1] == ["kustomize"]:
@@ -44,7 +43,8 @@ elif a == ["create","-f","-"]:
     values=obj["stringData"]
     for name in ("MANGLORA_DB_USER", "MANGLORA_DB_URL", "MANGLORA_JWT_SECRET"):
         if name in os.environ: assert values[name] == os.environ[name]
-    assert values["MANGLORA_OTP_KEY"]
+    for key in ("MANGLORA_JWT_SECRET", "MANGLORA_OTP_KEY"):
+        assert len(base64.b64decode(values[key], validate=True)) >= 32
     assert values["MANGLORA_JWT_SECRET"] != values["MANGLORA_OTP_KEY"]
     assert values["MANGLORA_DB_PASSWORD"]=="_local_fixture_"
     print("Created test secret")
@@ -155,16 +155,14 @@ class DeployTests(unittest.TestCase):
         pipeline = (ROOT / "Jenkinsfile").read_text()
         bootstrap = pipeline.index("bash k8s/setup-dev.sh")
         self.assertLess(bootstrap, pipeline.index("bash k8s/deploy.sh check"))
-        for credential, variable in (("db-username", "DB_USER"), ("db-password", "DB_PASSWORD"),
-                                     ("jwt-secret", "JWT_SECRET")):
-            self.assertIn(f"string(credentialsId: 'manglora-{credential}', variable: 'MANGLORA_{variable}')",
-                          pipeline[:bootstrap])
-        jwt = base64.b64encode(b"j" * 32).decode()
+        bindings = re.findall(r"string\(credentialsId: '([^']+)', variable: '([^']+)'\)", pipeline[:bootstrap])
+        self.assertCountEqual(bindings, [("manglora-db-username", "MANGLORA_DB_USER"),
+                                         ("manglora-db-password", "MANGLORA_DB_PASSWORD")])
+        self.assertIn("unset MANGLORA_JWT_SECRET MANGLORA_OTP_KEY", pipeline[:bootstrap])
         out = self.invoke(script="setup-dev.sh", MANGLORA_DB_URL="jdbc:postgresql://db:5432/mangalora",
-                          MANGLORA_DB_USER="fixture_role", MANGLORA_DB_PASSWORD="_local_fixture_",
-                          MANGLORA_JWT_SECRET=jwt)
+                          MANGLORA_DB_USER="fixture_role", MANGLORA_DB_PASSWORD="_local_fixture_")
         self.assertIn("Created test secret", out)
-        for value in ("_local_fixture_", "fixture_role", jwt):
+        for value in ("_local_fixture_", "fixture_role"):
             self.assertNotIn(value, self.calls() + out)
 
     def test_setup_stops_on_denied_lookup_or_bad_key(self):
