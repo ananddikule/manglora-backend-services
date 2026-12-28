@@ -39,4 +39,19 @@ dependencies {
 
 tasks.named('test') {
     useJUnitPlatform()
+
+    if (providers.gradleProperty('testProgress').isPresent()) {
+        beforeSuite { suite ->
+            if (suite.className) {
+                logger.lifecycle("[test] Starting ${suite.className}")
+            }
+        }
+        afterSuite { suite, result ->
+            if (suite.className || !suite.parent) {
+                def label = suite.className ?: 'All tests'
+                logger.lifecycle("[test] ${label} ${result.resultType} in ${result.endTime - result.startTime} ms " +
+                    "(${result.successfulTestCount} passed, ${result.failedTestCount} failed, ${result.skippedTestCount} skipped)")
+            }
+        }
+    }
 }

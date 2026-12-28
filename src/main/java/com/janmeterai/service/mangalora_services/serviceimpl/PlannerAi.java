@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.Semaphore;
 import org.slf4j.*;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -38,14 +39,22 @@ public class PlannerAi {
     private final URI endpoint;
     private final String model;
     private final boolean enabled;
-    private final HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
+    private final HttpClient client;
+    private final Duration chatTimeout;
     private final Semaphore slots=new Semaphore(2);
     private final PlannerComposer.ReviewCache reviews=new PlannerComposer.ReviewCache();
     private static final Logger log=LoggerFactory.getLogger(PlannerAi.class);
 
+    @Autowired
     public PlannerAi(ObjectMapper json,@Value("${manglora.planner.ollama.url:http://127.0.0.1:11434}") String base,
                      @Value("${manglora.planner.ollama.model:qwen3:4b}") String model,
                      @Value("${manglora.planner.ollama.enabled:true}") boolean enabled){
+        this(json,base,model,enabled,Duration.ofSeconds(2),Duration.ofMillis(3500));
+    }
+
+    PlannerAi(ObjectMapper json,String base,String model,boolean enabled,Duration connectTimeout,Duration chatTimeout){
+        this.client=HttpClient.newBuilder().connectTimeout(connectTimeout).build();
+        this.chatTimeout=chatTimeout;
         this.json=json;
         this.model=model;
         this.enabled=enabled;
@@ -63,7 +72,7 @@ public class PlannerAi {
     }
     private <T>T ask(String system,Object input,Object schema,Class<T> type){
         boolean chat=type==Wording.class;
-        return ask(system,input,schema,type,chat?64:768,8192,chat?Duration.ofMillis(3500):Duration.ofSeconds(42));
+        return ask(system,input,schema,type,chat?64:768,8192,chat?chatTimeout:Duration.ofSeconds(42));
     }
 
     private <T>T ask(String system,Object input,Object schema,Class<T> type,int tokens,int context,Duration timeout){

@@ -71,7 +71,9 @@ pipeline {
             }
         }
         stage('Test') {
-            steps { sh './gradlew --no-daemon clean test' }
+            steps {
+                sh './gradlew --no-daemon --console=plain --max-workers=2 -PtestProgress clean test'
+            }
             post { always { junit testResults: 'build/test-results/test/*.xml', allowEmptyResults: true } }
         }
         stage('Build and push image') {

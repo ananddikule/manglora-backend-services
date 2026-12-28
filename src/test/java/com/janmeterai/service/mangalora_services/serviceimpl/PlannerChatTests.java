@@ -5,6 +5,7 @@ import com.janmeterai.service.mangalora_services.serviceimpl.Questionnaires.*;
 import com.sun.net.httpserver.HttpServer;
 import java.math.BigDecimal;
 import java.net.InetSocketAddress;
+import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
@@ -93,7 +94,10 @@ class PlannerChatTests {
         });
         server.start();
         try{
-            var ai=new PlannerAi(JSON,"http://127.0.0.1:"+server.getAddress().getPort(),"test",true);
+            // This checks the request and reply contract, independent of CI scheduling delays.
+            var stubTimeout=Duration.ofSeconds(30);
+            var ai=new PlannerAi(JSON,"http://127.0.0.1:"+server.getAddress().getPort(),"test",true,
+                    stubTimeout,stubTimeout);
             String novel="How many guests should we make room for at your birthday party?";
             injection.set(JSON.writeValueAsString(Map.of("question",novel)));
             assertEquals(new Reply(novel,true),ai.chat(birthday("guests"),FORMS));
